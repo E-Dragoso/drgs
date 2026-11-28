@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>リベンジオブザ皮算用</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-container">
+    <!-- ヘッダー -->
+    <header class="app-header">
+      <div class="title-group">
+        <div>
+          <h1 class="app-title">リベンジオブザ皮算用</h1>
+          <p class="app-subtitle">敵勢力レベル・年代ジャンプ計算ツール</p>
+        </div>
+      </div>
+    </header>
+
+    <!-- ツールバー -->
+    <section class="toolbar" aria-label="操作ツールバー">
+      <div class="toolbar-group">
+        <button id="btn-add-row" type="button" class="btn btn-primary">
+          <svg fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+          任意行を追加
+        </button>
+
+        <button id="btn-add-col" type="button" class="btn btn-teal">
+          <svg fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 4v16m6-8h6m-3-3v6M4 6h5m-5 6h5m-5 6h5"/></svg>
+          任意列を追加
+        </button>
+      </div>
+
+      <div class="toolbar-group">
+        <button id="btn-open-ref" type="button" class="btn btn-gold">
+          <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+          参照表（年代・敵勢力レベル）
+        </button>
+
+        <button id="btn-export-json" type="button" class="btn" title="現在のルートと任意列をJSONファイルとして保存">
+          <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"/></svg>
+          JSON書き出し
+        </button>
+
+        <button id="btn-import-json" type="button" class="btn" title="JSONファイルからルートを復元">
+          <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12"/></svg>
+          JSON読み込み
+        </button>
+        <input id="input-import-json" type="file" accept=".json,application/json" style="display:none;" />
+
+        <button id="btn-reset" type="button" class="btn btn-danger">
+          <svg fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/></svg>
+          初期化
+        </button>
+      </div>
+    </section>
+
+    <!-- 操作ヒント -->
+    <div class="hint-bar">
+      <span class="hint-item"><span class="hint-dot"></span>左端の「⋮⋮」をドラッグして行を入れ替え（PC・スマホ対応）</span>
+      <span class="hint-item"><span class="hint-dot"></span>プリセット行はチェックOFFで末尾へ移動／任意追加した行・列はチェックOFFで削除</span>
+      <span class="hint-item"><span class="hint-dot"></span>変更内容はブラウザに自動保存されます</span>
+    </div>
+
+    <!-- メインテーブル -->
+    <main class="table-card">
+      <div class="table-scroll" id="table-scroll">
+        <table class="calc-table" id="calc-table">
+          <thead id="table-head"></thead>
+          <tbody id="table-body"></tbody>
+        </table>
+      </div>
+    </main>
+  </div>
+
+  <!-- 参照表モーダル -->
+  <div class="modal-backdrop" id="ref-modal" role="dialog" aria-modal="true" aria-labelledby="ref-modal-title">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 class="modal-title" id="ref-modal-title">参照表（年代ジャンプ条件・敵勢力レベル）</h2>
+        <button type="button" class="modal-close" id="btn-close-ref" aria-label="閉じる">&times;</button>
+      </div>
+      <div class="modal-body">
+        <!-- 1. 年代ジャンプ条件 -->
+        <div>
+          <h3 class="ref-section-title">年代ジャンプの発生条件（最終皇帝登場前 かつ 字幕「○」イベント時のみ判定）</h3>
+          <div class="ref-cards">
+            <div class="ref-card">
+              <div class="ref-card-title" style="color: #fde047;">条件A（高イベントPt）</div>
+              字幕「○」イベント終了時、現年代のイベントポイント累計が <strong>15以上</strong>。
+            </div>
+            <div class="ref-card">
+              <div class="ref-card-title" style="color: #7dd3fc;">条件B（中イベントPt）</div>
+              字幕「○」イベント終了時、現年代イベントPtが <strong>8〜14</strong> かつ以下のいずれか：<br/>
+              (i) 現年代の戦闘回数が <strong>80回以上</strong><br/>
+              (ii) 戦闘80回未満 かつ <strong>字幕発生前Pt合計 ≧ (現年代戦闘数 ／ 16の余り)</strong>
+            </div>
+            <div class="ref-card">
+              <div class="ref-card-title" style="color: #fda4af;">条件C（最終皇帝登場）</div>
+              七英雄を <strong>5人以上撃破</strong> した状態で字幕「○」イベント発生時、Ptに関わらず必ずジャンプし、次行から世代が <strong>「最終」</strong> に固定（5・6体目が非字幕なら次の字幕後に移行）。
+            </div>
+          </div>
+          <div class="ref-note" style="margin-top: 10px;">
+            <div><strong style="color: #a5b4fc;">「JR戴冠」の特殊処理：</strong>年数を <strong>+1</strong> し、年代ジャンプに用いる現年代の戦闘回数カウントを <strong>0にリセット</strong> します（敵勢力ポイントの計算・累計には影響しません）。</div>
+            <div><strong style="color: #7dd3fc;">経過年の計算式：</strong><code>Math.floor((ジャンプ後の年 - 1000) / 32) - Math.floor((ジャンプ前の年 - 1000) / 32)</code></div>
+          </div>
+        </div>
+
+        <!-- 2. ジャンプ年数 & ポイント換算 -->
+        <div class="ref-two-col">
+          <div>
+            <h3 class="ref-section-title">戦闘回数ごとのジャンプ年数</h3>
+            <table class="ref-table">
+              <thead>
+                <tr><th>現年代の戦闘回数 (B)</th><th style="text-align:right;">ジャンプ年数</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>0 〜 10回</td><td class="num">58年固定</td></tr>
+                <tr><td>11 〜 15回</td><td class="num">B + 48年 (59〜63年)</td></tr>
+                <tr><td>16 〜 25回</td><td class="num">B + 32年 (48〜57年)</td></tr>
+                <tr><td>26 〜 79回</td><td class="num">B + 50年 (76〜129年)</td></tr>
+                <tr><td>80 〜 204回</td><td class="num">B + 50年 (130〜254年)</td></tr>
+                <tr><td>205回以上</td><td class="num">255年固定</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div>
+            <h3 class="ref-section-title">敵勢力ポイント換算表</h3>
+            <table class="ref-table">
+              <thead>
+                <tr><th>項目</th><th style="text-align:right;">加算ポイント</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>戦闘 1回につき</td><td class="num">+5 pt</td></tr>
+                <tr><td>イベントポイント = 1</td><td class="num">+50 pt</td></tr>
+                <tr><td>イベントポイント = 3</td><td class="num">+100 pt</td></tr>
+                <tr><td>イベントポイント = 4</td><td class="num">+150 pt</td></tr>
+                <tr><td>イベントポイント = 8</td><td class="num">+250 pt</td></tr>
+                <tr><td>イベントポイント = 15</td><td class="num">+50 pt</td></tr>
+                <tr><td>その他（0 など）</td><td class="num">+0 pt</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- 3. 敵勢力レベル表 -->
+        <div>
+          <h3 class="ref-section-title">敵勢力レベル参照表（現在の該当レベルをハイライト）</h3>
+          <div class="ref-two-col">
+            <table class="ref-table">
+              <thead><tr><th>敵勢力レベル</th><th style="text-align:right;">必要累計ポイント</th></tr></thead>
+              <tbody id="ref-enemy-lv-left"></tbody>
+            </table>
+            <table class="ref-table">
+              <thead><tr><th>敵勢力レベル</th><th style="text-align:right;">必要累計ポイント</th></tr></thead>
+              <tbody id="ref-enemy-lv-right"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-primary" id="btn-close-ref-bottom">閉じる</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 初期化確認モーダル -->
+  <div class="modal-backdrop" id="reset-modal" role="dialog" aria-modal="true" aria-labelledby="reset-modal-title">
+    <div class="modal-panel modal-sm">
+      <div class="modal-header">
+        <h2 class="modal-title" id="reset-modal-title" style="color:#fda4af;">データの初期化確認</h2>
+        <button type="button" class="modal-close" id="btn-close-reset" aria-label="閉じる">&times;</button>
+      </div>
+      <div class="modal-body" style="gap: 10px;">
+        <p style="margin:0; font-size:0.86rem; color:#e2e8f0;">
+          並び順、チェック状態、任意追加した行・列をすべて初期プリセット状態に戻します。よろしいですか？
+        </p>
+        <p style="margin:0; font-size:0.76rem; color:var(--text-secondary);">
+          ※必要な場合は事前に「JSON書き出し」でバックアップを保存してください。
+        </p>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn" id="btn-cancel-reset">キャンセル</button>
+        <button type="button" class="btn btn-danger" id="btn-confirm-reset">初期化する</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- トースト通知 -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="script.js"></script>
+</body>
+</html>
