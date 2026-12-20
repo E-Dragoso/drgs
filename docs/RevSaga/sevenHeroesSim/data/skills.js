@@ -157,7 +157,7 @@ export const WEAPON_SKILLS = {
     { id: "arrow_rain", name: "アローレイン", bp: 14, power: 16, rnd: 20, count: 1, range: "遠", area: "all" },
     { id: "kageya", name: "影矢", bp: 16, power: 27, rnd: 30, count: 1, attr: "冥", range: "遠", instantDeath: true, playable: true },
     { id: "barrage", name: "バラージシュート", bp: 26, power: 24, rnd: 10, count: 1, range: "遠", area: "all" },
-    { id: "izuna", name: "イヅナ", bp: 20, power: 30, rnd: 0, count: 1, attr: "風", range: "遠", area: "col" },
+    { id: "izuna", name: "イヅナ", bp: 20, power: 30, rnd: -19.5, rndMin: -19.5, count: 1, attr: "風", range: "遠", area: "col" },
     // === 武器固有技（閃き難度0） ===
     { id: "minashineya", name: "皆死ね矢", bp: 15, power: 0, rnd: 0, count: 1, range: "遠", area: "all", instantDeath: true, isWeaponSkill: true },
     { id: "starlight_arrow", name: "スターライトアロー", bp: 30, power: 30, rnd: 5, count: 1, attr: "天", range: "遠", area: "all", delayTurn: true, isWeaponSkill: true },

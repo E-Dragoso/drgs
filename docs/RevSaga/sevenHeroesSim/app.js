@@ -670,12 +670,12 @@ function calcMemberStats(slot, slotIndex) {
 
   // 装備防御力合計（装備性能アップ時は防具防御力1.1倍）
   const equipScale = hasEquipUp ? 1.1 : 1.0;
-  const rawPDef = Math.floor(nonShieldArmors.reduce((s, a) => s + (a.pDef || 0), 0) * equipScale);
-  const rawMDef = Math.floor(nonShieldArmors.reduce((s, a) => s + (a.mDef || 0), 0) * equipScale);
+  const sumPDef = nonShieldArmors.reduce((s, a) => s + (a.pDef || 0), 0);
+  const sumMDef = nonShieldArmors.reduce((s, a) => s + (a.mDef || 0), 0);
 
   // 最終防御力（体力%・魔力%補正を適用）
-  const pDef = Math.floor(rawPDef * (1 + finalVit / 100));
-  const mDef = Math.floor(rawMDef * (1 + finalMag / 100));
+  const pDef = Math.floor(sumPDef * equipScale * (1 + finalVit / 100));
+  const mDef = Math.floor(sumMDef * equipScale * (1 + finalMag / 100));
 
   const baseHp = Math.min(2000, Math.max(1, Number(slot.hp) || getDefaultHpForChar(slot.charId)));
   const skillLevel = Math.min(100, Math.max(1, Number(slot.skillLevel) || 50));

@@ -82,22 +82,12 @@ export function calculateWeaponDamage({
   let damageMultiplier = 1.0;
   if (abilities.includes("tech_mastery")) damageMultiplier += 0.1;
   if (isFullHp && abilities.includes("fine_attack")) damageMultiplier += 0.2;
+  if (isWeak && abilities.includes("weak_hitter")) damageMultiplier += 0.2;
 
-  let dmg;
-  if (isOverdrive) {
-    // 連携時は基本2.0倍＋弱点時はウィークヒッター有効
-    if (isWeak && abilities.includes("weak_hitter")) damageMultiplier += 0.2;
-    dmg = Math.floor(Math.floor(baseDamage * damageMultiplier * 2.0) * (1 + (geographyMultiplier + formationAttackBonus) / 2));
-  } else if (isCritical) {
-    // クリティカル発生時は弱点(1.4倍)の代わりに2.0倍で置き換え（弱点同時ならウィークヒッター加算）
-    if (isWeak && abilities.includes("weak_hitter")) damageMultiplier += 0.2;
-    dmg = Math.floor(Math.floor(baseDamage * damageMultiplier * 2.0) * (1 + geographyMultiplier + formationAttackBonus));
-  } else if (isWeak) {
-    if (abilities.includes("weak_hitter")) damageMultiplier += 0.2;
-    dmg = Math.floor(Math.floor(baseDamage * damageMultiplier * 1.4) * (1 + geographyMultiplier + formationAttackBonus));
-  } else {
-    dmg = Math.floor(baseDamage * damageMultiplier * (1 + geographyMultiplier + formationAttackBonus));
-  }
+  // 連携・クリティカルは2.0倍（連携時は弱点でも基本2.0倍のまま）、通常弱点は1.4倍
+  const typeMultiplier = (isOverdrive || isCritical) ? 2.0 : (isWeak ? 1.4 : 1.0);
+  const envMultiplier = 1 + geographyMultiplier + formationAttackBonus;
+  const dmg = Math.floor(baseDamage * damageMultiplier * typeMultiplier * envMultiplier);
 
   const baseMin = rndMin ?? -rnd;
   const dexRatio = Math.min(1, Math.max(0, dexterity * 0.02));
@@ -113,6 +103,7 @@ export function calculateSpellDamage({
   power,
   count = 1,
   rnd = 5,
+  rndMin = null,
   enemyDef = 5,
   abilities = [],
   isWeak = false,
@@ -122,8 +113,9 @@ export function calculateSpellDamage({
   leylineState = "none", // "none" | "weak" | "strong"
   spellAttr = "無"
 }) {
-  // 術スキルレベルは内部的に10で固定
+  // 術スキルレベルは内部的に10で固定（Lv10時の武器攻撃力相当値は15）
   const SPELL_LEVEL = 10;
+  const SPELL_WEAPON_VAL = 15;
 
   if (abilities.includes("giant_killer")) {
     magic += 5;
@@ -131,12 +123,11 @@ export function calculateSpellDamage({
     magic += 1;
   }
 
-  // 武器技と同様のダメージ基礎式（weaponValに相当する係数を50基準とし、spell.powerで威力スケーリング）
-  const attack = (magic * 50 * (SPELL_LEVEL + 3)) / 300;
+  const attack = (magic * SPELL_WEAPON_VAL * (SPELL_LEVEL + 3)) / 300;
   const baseDamage = (attack * power * 15) / (enemyDef + 15);
 
   let geographyMultiplier = 0;
-  if (spellAttr === "冥") {
+  if (spellAttr.includes("冥")) {
     if (leylineState === "weak") geographyMultiplier = 0.1;
     if (leylineState === "strong") geographyMultiplier = 0.3;
   }
@@ -144,25 +135,17 @@ export function calculateSpellDamage({
   let damageMultiplier = 1.0;
   if (abilities.includes("tech_mastery")) damageMultiplier += 0.1;
   if (isFullHp && abilities.includes("fine_attack")) damageMultiplier += 0.2;
+  if (isWeak && abilities.includes("weak_hitter")) damageMultiplier += 0.2;
 
-  let dmg;
-  if (isOverdrive) {
-    if (isWeak && abilities.includes("weak_hitter")) damageMultiplier += 0.2;
-    dmg = Math.floor(Math.floor(baseDamage * damageMultiplier * 2.0) * (1 + geographyMultiplier / 2));
-  } else if (isCritical) {
-    if (isWeak && abilities.includes("weak_hitter")) damageMultiplier += 0.2;
-    dmg = Math.floor(Math.floor(baseDamage * damageMultiplier * 2.0) * (1 + geographyMultiplier));
-  } else if (isWeak) {
-    if (abilities.includes("weak_hitter")) damageMultiplier += 0.2;
-    dmg = Math.floor(Math.floor(baseDamage * damageMultiplier * 1.4) * (1 + geographyMultiplier));
-  } else {
-    dmg = Math.floor(baseDamage * damageMultiplier * (1 + geographyMultiplier));
-  }
+  const typeMultiplier = (isOverdrive || isCritical) ? 2.0 : (isWeak ? 1.4 : 1.0);
+  const envMultiplier = 1 + geographyMultiplier;
+  const dmg = Math.floor(baseDamage * damageMultiplier * typeMultiplier * envMultiplier);
 
-  const randomMin = rnd - rnd * 0.02 * Math.max(0, 100 - magic * 2);
+  const baseMin = rndMin ?? -rnd;
+  const magRatio = Math.min(1, Math.max(0, magic * 0.02));
+  const randomMin = baseMin + (rnd - baseMin) * magRatio;
   const rolledPct = randomMin + Math.random() * (rnd - randomMin);
   const finalDmg = Math.floor(dmg * (1 + rolledPct * 0.01)) * count;
 
   return Math.max(1, finalDmg);
 }
-

@@ -429,9 +429,11 @@ export class BattleEngine {
           power: spell.power,
           count: spell.count || 1,
           rnd: spell.rnd || 5,
+          rndMin: spell.rndMin ?? null,
           enemyDef: this.enemyDef,
           abilities: member.abilities,
           isWeak,
+          isOverdrive: false,
           isCritical,
           isFullHp: member.hp === member.maxHp,
           leylineState: this.leyline,
@@ -542,20 +544,21 @@ export class BattleEngine {
             const weaknesses = this.getWeaknesses();
             const isWeak = spellAttrs.some(a => weaknesses.includes(a));
             const isCritical = pMem.abilities.includes("critical") && Math.random() < 0.2;
-            const rawSpellDmg = calculateSpellDamage({
+            const dmg = calculateSpellDamage({
               magic: pMem.mag,
               power: spell.power,
               count: spell.count || 1,
               rnd: spell.rnd || 5,
+              rndMin: spell.rndMin ?? null,
               enemyDef: this.enemyDef,
               abilities: pMem.abilities,
               isWeak,
+              isOverdrive: true,
               isCritical,
               isFullHp: pMem.hp === pMem.maxHp,
               leylineState: this.leyline,
               spellAttr: spellAttrs.join("・")
             });
-            const dmg = Math.floor(rawSpellDmg * 1.5);
             if (spell.clearLeyline) this.leyline = "none";
 
             totalDmg += dmg;
@@ -764,10 +767,10 @@ export class BattleEngine {
     let drainHp = false;
 
     const getTargetAllyDef = (baseDef, isShieldActivated = false) => {
-      const tSlot = this.formation?.slots?.[target.slotIndex];
-      const withShield = baseDef + (isShieldActivated ? (target.shieldDefBonus || 0) : 0);
-      const isGuard = target.isDefending || (this.isFormationActive() && tSlot?.postGuard && target.actedThisTurn);
-      return Math.max(0, Math.floor((isGuard ? withShield * 2 : withShield) / 5));
+      const withShield = isShieldActivated
+        ? Math.min(255, baseDef + (target.shieldDefBonus || 0) * 2)
+        : baseDef;
+      return Math.max(0, withShield);
     };
 
     if (allOptions.length > 0) {
@@ -950,37 +953,42 @@ export class BattleEngine {
       let survived = false;
       let knockedOutMsg = "";
       const surviveThreshold = Math.ceil(target.maxHp * 0.3);
+      const isGuardActive = target.isDefending || (this.isFormationActive() && slot?.postGuard && target.actedThisTurn);
+      const hasLightWall = target.magicShield?.id === "light_wall";
+      const defBonus = (this.isFormationActive() && slot?.defBonus) ? slot.defBonus : 0;
 
       for (let i = 0; i < hits; i++) {
-        if (target.isDead) break;
-
-        if (target.abilities.includes("damage_cut") && Math.random() < 0.2) {
+        if (!target.isDead && target.abilities.includes("damage_cut") && Math.random() < 0.2) {
           cutCount++;
           continue;
         }
 
         let hitDmg = calcHitDamage(isShieldActivated);
-        if (target.magicShield?.id === "light_wall") {
+        if (isGuardActive) {
+          hitDmg = Math.floor(hitDmg * 0.5);
+        }
+        if (hasLightWall) {
           hitDmg = Math.floor(hitDmg * 0.4);
         }
-        if (this.isFormationActive() && slot?.defBonus) {
-          hitDmg = Math.floor(hitDmg * (1 - slot.defBonus));
+        if (defBonus) {
+          hitDmg = Math.floor(hitDmg * (1 - defBonus));
         }
-
         if (hitDmg <= 0) continue;
 
-        const prevHp = target.hp;
-        const actualDmg = Math.min(prevHp, hitDmg);
-        target.hp = prevHp - actualDmg;
-        totalDmg += actualDmg;
+        totalDmg += hitDmg;
 
-        if (target.hp === 0) {
-          if (target.abilities.includes("survive") && prevHp >= surviveThreshold) {
-            target.hp = 1;
-            survived = true;
-          } else {
-            survived = false;
-            knockedOutMsg = this.knockOutMember(target, "", 1, true);
+        if (!target.isDead) {
+          const prevHp = target.hp;
+          target.hp = Math.max(0, prevHp - hitDmg);
+
+          if (target.hp === 0) {
+            if (target.abilities.includes("survive") && prevHp >= surviveThreshold) {
+              target.hp = 1;
+              survived = true;
+            } else {
+              survived = false;
+              knockedOutMsg = this.knockOutMember(target, "", 1, true);
+            }
           }
         }
       }
@@ -1230,16 +1238,9 @@ export class BattleEngine {
       def = Math.min(target.pDef, target.mDef);
     }
 
-    // 2. 盾発動時の防御力加算
+    // 2. 盾発動時の防御力加算（盾防御力の2倍を加算、上限255）
     if (isShieldActivated && target.shieldDefBonus) {
-      def += target.shieldDefBonus;
-    }
-
-    // 3. 防御コマンド適用（分母の防御力を2倍）
-    const slot = this.formation?.slots?.[target.slotIndex];
-    const isGuardActive = target.isDefending || (this.isFormationActive() && slot?.postGuard && target.actedThisTurn);
-    if (isGuardActive) {
-      def *= 2;
+      def = Math.min(255, def + target.shieldDefBonus * 2);
     }
 
     // 3. 乱数係数の生成（デフォルト ±10%）
@@ -1250,7 +1251,14 @@ export class BattleEngine {
     // 4. 基本ダメージ計算: (実攻撃力×技威力 × 15) / (防御力 + 15)
     let damage = ((skill.attackPower * 15) / (def + 15)) * randomFactor;
 
-    // 5. 軽減バフ・アビリティ・陣形補正
+    // 5. 防御コマンド適用（防御選択中・後衛防御陣形はダメージ半減）
+    const slot = this.formation?.slots?.[target.slotIndex];
+    const isGuardActive = target.isDefending || (this.isFormationActive() && slot?.postGuard && target.actedThisTurn);
+    if (isGuardActive) {
+      damage *= 0.5;
+    }
+
+    // 6. 軽減バフ・陣形補正
     if (target.magicShield?.id === "light_wall") {
       damage *= 0.4; // 光の壁（60%軽減）
     }
@@ -1258,12 +1266,12 @@ export class BattleEngine {
       damage *= (1 - slot.defBonus);
     }
 
-    // 6. 連携倍率補正
+    // 7. 連携倍率補正
     if (isOverdrive) {
       damage *= (skill.odMultiplier ?? 1.5);
     }
 
-    // 7. 端数切り捨て・最低ダメージ保証
+    // 8. 端数切り捨て・最低ダメージ保証
     return Math.max(1, Math.floor(damage));
   }
 
@@ -1456,29 +1464,40 @@ export class BattleEngine {
       let knockedOutMsg = "";
       const surviveThreshold = Math.ceil(target.maxHp * 0.3);
 
-      for (let i = 0; i < hits; i++) {
-        if (target.isDead) break;
+      // 途中で戦闘不能になっても残りヒットの軽減倍率が変わらないよう、着弾開始時の軽減状態をスナップショット
+      const initialIsDefending = target.isDefending;
+      const initialMagicShield = target.magicShield;
 
-        if (target.abilities.includes("damage_cut") && Math.random() < 0.2) {
+      for (let i = 0; i < hits; i++) {
+        if (!target.isDead && target.abilities.includes("damage_cut") && Math.random() < 0.2) {
           cutCount++;
           continue;
         }
 
+        const savedDefending = target.isDefending;
+        const savedShield = target.magicShield;
+        target.isDefending = initialIsDefending;
+        target.magicShield = initialMagicShield;
         let hitDmg = this.calculateEnemyDamage(target, action, isOverdrive, isShieldActivated);
+        target.isDefending = savedDefending;
+        target.magicShield = savedShield;
+
         if (hitDmg <= 0) continue;
 
-        const prevHp = target.hp;
-        const actualDmg = Math.min(prevHp, hitDmg);
-        target.hp = prevHp - actualDmg;
-        totalDmg += actualDmg;
+        totalDmg += hitDmg;
 
-        if (target.hp === 0) {
-          if (target.abilities.includes("survive") && prevHp >= surviveThreshold) {
-            target.hp = 1;
-            survived = true;
-          } else {
-            survived = false;
-            knockedOutMsg = this.knockOutMember(target, "", 1, true);
+        if (!target.isDead) {
+          const prevHp = target.hp;
+          target.hp = Math.max(0, prevHp - hitDmg);
+
+          if (target.hp === 0) {
+            if (target.abilities.includes("survive") && prevHp >= surviveThreshold) {
+              target.hp = 1;
+              survived = true;
+            } else {
+              survived = false;
+              knockedOutMsg = this.knockOutMember(target, "", 1, true);
+            }
           }
         }
       }

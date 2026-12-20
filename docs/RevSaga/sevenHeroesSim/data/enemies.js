@@ -14,8 +14,8 @@ export const SEVEN_HEROES_DATA = [
     id: "ueno", name: "上野", speed: 15, appearTurn: 1, fixedSkill: "流し斬り",
     actions: [
       { name: "流し斬り", weight: 14, attr: "無", aoe: false, defType: "physical", attackPower: 4680, varianceMin: 0.90, varianceMax: 1.10, isPhys: true, debuff: "str" },
-      { name: "月影", weight: 17, attr: "冥", aoe: true, defType: "composite", attackPower: 1950, varianceMin: 0.90, varianceMax: 1.10, isPhys: true },
-      { name: "赤竜破", weight: 8, attr: "火", aoe: true, defType: "composite", attackPower: 2704, varianceMin: 0.90, varianceMax: 1.10, isPhys: true },
+      { name: "月影", weight: 17, attr: "冥", aoe: true, defType: "composite", attackPower: 2000, varianceMin: 0.90, varianceMax: 1.10, isPhys: true },
+      { name: "赤竜破", weight: 8, attr: "火", aoe: true, defType: "composite", attackPower: 3500, varianceMin: 0.90, varianceMax: 1.10, isPhys: true },
       { name: "下り飛竜", weight: 10, attr: "無", aoe: false, defType: "physical", attackPower: 7930, varianceMin: 0.93, varianceMax: 1.07, isPhys: true },
       { name: "ヴォーテクス", weight: 5, attr: "冥", aoe: true, defType: "magical", attackPower: 0, isPhys: false, dispel: true }
     ]
@@ -24,8 +24,7 @@ export const SEVEN_HEROES_DATA = [
     id: "ikebukuro", name: "池袋", speed: 14, appearTurn: 2, fixedSkill: "テンプテーション",
     actions: [
       { name: "テンプテーション", weight: 18, attr: "無", aoe: true, defType: "magical", attackPower: 0, isPhys: false, status: "charm_male" },
-      // 召雷：味方術データ(power:30, rnd:20)準拠（ダークノヴァ power:35相当=2996 からの比率換算）
-      { name: "召雷", weight: 16, attr: "水・風", aoe: false, rangeType: "circle", defType: "magical", attackPower: 2568, varianceMin: 0.80, varianceMax: 1.20, isPhys: false },
+      { name: "召雷", weight: 16, attr: "水・風", aoe: false, rangeType: "circle", defType: "magical", attackPower: 4000, varianceMin: 0.80, varianceMax: 1.20, isPhys: false },
       { name: "体力吸収", weight: 7, attr: "風", aoe: false, defType: "magical", attackPower: 3380, varianceMin: 0.90, varianceMax: 1.10, isPhys: false, drainHp: true },
       { name: "ゴーストライト", weight: 2, attr: "火・冥", aoe: false, defType: "magical", attackPower: 0, isPhys: false, status: "charm" }
     ]
@@ -33,7 +32,7 @@ export const SEVEN_HEROES_DATA = [
   {
     id: "ebisu", name: "恵比寿", speed: 8, appearTurn: 3, fixedSkill: "メイルシュトローム",
     actions: [
-      { name: "メイルシュトローム", weight: 5, attr: "水", aoe: true, defType: "magical", attackPower: 2340, varianceMin: 0.85, varianceMax: 1.15, isPhys: false },
+      { name: "メイルシュトローム", weight: 5, attr: "水", aoe: true, defType: "magical", attackPower: 4000, varianceMin: 0.85, varianceMax: 1.15, isPhys: false },
       { name: "乱れ突き", weight: 13, attr: "無", aoe: false, defType: "physical", attackPower: 2210, hits: 4, varianceMin: 0.95, varianceMax: 1.05, isPhys: true },
       { name: "二段突き", weight: 19, attr: "無", aoe: false, defType: "physical", attackPower: 2119, hits: 2, varianceMin: 0.90, varianceMax: 1.10, isPhys: true }
     ]
@@ -50,9 +49,7 @@ export const SEVEN_HEROES_DATA = [
     actions: [
       { name: "マリオネット", weight: 8, attr: "無", aoe: false, defType: "magical", attackPower: 0, isPhys: false, status: "marionette" },
       { name: "骨砕き", weight: 5, attr: "無", aoe: false, defType: "physical", attackPower: 4069, varianceMin: 0.90, varianceMax: 1.10, isPhys: true, debuff: "str" },
-      // フルフラット：味方技データ(power:26, rnd:5)準拠（骨砕き power:18=4069 からの比率換算）
       { name: "フルフラット", weight: 3, attr: "無", aoe: false, defType: "physical", attackPower: 5877, varianceMin: 0.95, varianceMax: 1.05, isPhys: true },
-      // ダブルヒット：味方技データ(power:22, rnd:5)準拠の2段攻撃換算
       { name: "ダブルヒット", weight: 1, attr: "無", aoe: false, defType: "physical", attackPower: 2486, hits: 2, varianceMin: 0.95, varianceMax: 1.05, isPhys: true }
     ]
   },
@@ -62,7 +59,7 @@ export const SEVEN_HEROES_DATA = [
       { name: "ソウルスティール", weight: 4, attr: "冥", aoe: false, defType: "magical", attackPower: 0, isPhys: false, soulSteal: true },
       { name: "イルストーム", weight: 3, attr: "火・冥", aoe: true, defType: "magical", attackPower: 0, isPhys: false, status: "poison" },
       { name: "ライフスティール", weight: 5, attr: "無", aoe: false, defType: "magical", attackPower: 0, isPhys: false, lpDmg: 1 },
-      { name: "ダークノヴァ", weight: 1, attr: "冥", aoe: true, defType: "magical", attackPower: 2996, varianceMin: 0.90, varianceMax: 1.10, isPhys: false }
+      { name: "ダークノヴァ", weight: 1, attr: "冥", aoe: true, defType: "magical", attackPower: 4000, varianceMin: 0.90, varianceMax: 1.10, isPhys: false }
     ]
   },
   {
