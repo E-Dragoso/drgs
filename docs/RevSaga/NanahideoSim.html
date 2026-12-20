@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>リベンジオブザセブン 七英雄戦バトルシミュレータ</title>
+  <link rel="stylesheet" href="sevenHeroesSim/sim.css">
+</head>
+
+<body>
+  <header>
+    <h1>⚔️ 七英雄との戦い</h1>
+    <nav>
+      <a href="main.html">トップへ戻る</a>
+    </nav>
+  </header>
+
+  <main>
+    <!-- 1. PT編成ビュー -->
+    <section id="setup-view" class="view active">
+      <div class="panel">
+        <div class="controls-row">
+          <label>主軸武器系統：
+            <select id="weapon-type-select">
+              <option value="小剣" selected>小剣</option>
+              <option value="剣">剣</option>
+              <option value="大剣">大剣</option>
+              <option value="斧">斧</option>
+              <option value="棍棒">棍棒</option>
+              <option value="槍">槍</option>
+              <option value="弓">弓</option>
+              <option value="体術">体術</option>
+            </select>
+          </label>
+          <label>陣形：
+            <select id="formation-select">
+              <option value="phoenix_dance" selected>鳳天舞の陣</option>
+              <option value="imperial_arrow">インペリアルアロー</option>
+              <option value="dragon_stance">龍陣</option>
+            </select>
+          </label>
+          <label class="inline-check-label">
+            <input type="checkbox" id="allow-all-equips-checkbox">
+            全ての装備を入手済みにする
+          </label>
+          <label class="inline-check-label">
+            <input type="checkbox" id="unlock-all-skills-checkbox">
+            全ての技を閃き済みにする
+          </label>
+        </div>
+        <!-- 5x5 陣形プレビュー＆効果表 -->
+        <div id="formation-preview-area" class="formation-preview"></div>
+      </div>
+
+      <div class="panel">
+        <div id="party-slots-container" class="party-grid">
+          <!-- JSで5枠生成 -->
+        </div>
+      </div>
+
+      <div class="panel action-bar">
+        <div id="validation-errors" class="error-box"></div>
+        <button id="start-battle-btn" class="primary-btn" type="button">バトル開始</button>
+      </div>
+    </section>
+
+    <!-- ================= バトルシミュレートフェーズ ================= -->
+    <section id="battle-view" class="view">
+      <!-- 最上部：タイムライン専用バー -->
+      <div class="rs2-top-hud">
+        <div id="timeline-container" class="timeline-horizontal"></div>
+      </div>
+
+      <!-- メイン2カラム（左：ゲーム風バトルステージ / 右：バトルログ） -->
+      <div class="battle-layout">
+        <div class="rs2-battle-stage">
+          <!-- 中段：左にコマンドウィンドウ、右に七英雄エリア（円形画像＋右側に地相・陣形ボタン） -->
+          <div class="rs2-middle-stage">
+            <div class="panel rs2-command-panel">
+              <div id="active-actor-prompt" class="rs2-actor-prompt">▶ 行動を選択してください</div>
+              <div id="command-tabs" class="rs2-tabs"></div>
+              <div id="command-buttons" class="rs2-command-list"></div>
+              <div id="command-desc-bar" class="rs2-desc-bar">コマンドを選択してください</div>
+            </div>
+
+            <div class="panel rs2-enemy-panel">
+              <div class="rs2-enemy-top-row">
+                <div class="rail-arena-wrap">
+                  <div class="rail-arena" id="rail-arena">
+                    <svg class="rail-bg-svg" viewBox="0 0 220 220" aria-hidden="true">
+                      <circle cx="110" cy="110" r="82" fill="none" stroke="#475569" stroke-width="14"
+                        stroke-dasharray="4 7" />
+                      <circle cx="110" cy="110" r="86" fill="none" stroke="#94a3b8" stroke-width="2" />
+                      <circle cx="110" cy="110" r="78" fill="none" stroke="#94a3b8" stroke-width="2" />
+                    </svg>
+                    <div id="rail-heroes-layer" class="rail-heroes-layer"></div>
+                  </div>
+                </div>
+
+                <div class="rs2-enemy-side-controls">
+                  <span id="leyline-display" class="leyline-badge compact">🌑 地相：冥（弱）</span>
+                  <button id="battle-formation-btn" type="button" class="rs2-formation-btn">陣形：鳳天舞の陣</button>
+                </div>
+              </div>
+
+              <div class="rs2-enemy-info">
+                <div class="rs2-enemy-hp-row">
+                  <strong>七英雄</strong>
+                  <span id="enemy-hp-text">344,400 / 344,400</span>
+                </div>
+                <div class="hp-bar-bg">
+                  <div id="enemy-hp-bar" class="hp-bar-fill"></div>
+                </div>
+                <div id="weakness-display" class="weakness-row">Weak：小剣・棍棒・水・地・風・冥</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- 下段：味方PT5人 ＋ 直下のOverdriveゲージ -->
+          <div class="panel rs2-party-panel">
+            <div id="battle-party-cards" class="battle-party-grid"></div>
+            <div class="rs2-od-footer">
+              <span class="rs2-od-logo">Overdrive</span>
+              <div class="od-bar-bg rs2-od-bar-bg">
+                <div id="od-gauge-bar" class="od-bar-fill"></div>
+              </div>
+              <span id="od-gauge-text" class="rs2-od-num">100 / 100</span>
+              <span id="od-count-text" class="od-count-label">最大2連携</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- 右カラム：バトルログ -->
+        <div class="battle-log-col">
+          <div class="log-header">
+            <h2>バトルログ</h2>
+            <button id="quit-battle-btn" type="button">編成に戻る</button>
+          </div>
+          <div id="battle-log" class="battle-log-box"></div>
+        </div>
+      </div>
+
+      <!-- 陣形確認モーダル -->
+      <div id="formation-modal" class="rs2-modal hidden" role="dialog" aria-modal="true">
+        <div class="rs2-modal-content panel">
+          <div class="rs2-modal-header">
+            <h3 id="formation-modal-title">陣形確認</h3>
+            <button id="close-formation-modal-btn" type="button">✕ 閉じる</button>
+          </div>
+          <div id="battle-formation-preview-area" class="formation-preview-area"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="sevenHeroesSim/app.js"></script>
+</body>
+
+</html>

@@ -7,6 +7,7 @@
     const STORAGE_KEY = 'rs2r_kawazanyo_state_v3';
     const INITIAL_YEAR = 1000;
     const ELAPSED_YEAR_DIVISOR = 32;
+    const INITIAL_HIRAGA_GENERATION = 3;
     const FINAL_EMPEROR_HERO_THRESHOLD = 5;
     const TOAST_DURATION_MS = 2400;
 
@@ -65,6 +66,20 @@
         'JR戴冠'
     ]);
     const FINAL_ERA_ONLY_EVENTS = new Set(['クジンシー2撃破']);
+
+    // 単一前提イベント（キー発生には値のイベントの先行達成が必要）
+    const SIMPLE_PREREQUISITES = Object.freeze({
+        'クローラー撃破': 'ゼラチナスマター撃破',
+        '宝石鉱山': 'ゼラチナスマター撃破',
+        'ルドン平定': '宝石鉱山',
+        'ザ・ドラゴンと戦闘': 'クローラー撃破',
+        '東のダンジョン': 'ルドン平定',
+        '南のダンジョン': '東のダンジョン',
+        'ナゼール平定': '南のダンジョン',
+        '子供と子ムー救出': 'ナゼール平定',
+        'クィーン撃破': 'モールの穴',
+        'サバンナ平定': 'クィーン撃破'
+    });
 
     const JUMP_CONDITION_TOOLTIPS = Object.freeze({
         A: '条件A（現年代イベントPt15以上＋字幕）により年代ジャンプ発生',
@@ -147,7 +162,7 @@
     function createInitialSummary() {
         return {
             year: INITIAL_YEAR,
-            generation: 1,
+            generation: INITIAL_HIRAGA_GENERATION,
             isFinalEmperor: false,
             jumpCount: 0,
             cumulativeEnemyPts: 0,
@@ -423,13 +438,14 @@
         return null;
     }
 
-    function createDisabledCalcResult(disabledReason = '計上対象外') {
+    function createDisabledCalcResult(disabledReason = '計上対象外', disabledTooltip = '', disabledBadgeVariant = '') {
         return {
             enabled: false,
             disabledReason,
+            disabledTooltip,
+            disabledBadgeVariant,
             year: null,
             generation: null,
-            isFinalDisplay: false,
             enemyPts: null,
             cumulativeEnemyPts: null,
             enemyLevel: null,
@@ -443,12 +459,129 @@
         };
     }
 
+    function getHiragaGeneration(year) {
+        return INITIAL_HIRAGA_GENERATION + Math.floor((year - INITIAL_YEAR) / ELAPSED_YEAR_DIVISOR);
+    }
+
+    function hasElapsedGenerations(completedAtElapsed, eventName, currentYear, requiredGens) {
+        if (!completedAtElapsed.has(eventName)) return false;
+        return (getHiragaGeneration(currentYear) - completedAtElapsed.get(eventName)) >= requiredGens;
+    }
+
+    function isGaronRevoltActive(completedAtElapsed, currentYear) {
+        return hasElapsedGenerations(completedAtElapsed, '北ロンギット平定', currentYear, 6) ||
+            hasElapsedGenerations(completedAtElapsed, '運河要塞解放', currentYear, 15);
+    }
+
+    function isSunkenShipTriggered(completedAtElapsed, currentYear) {
+        return hasElapsedGenerations(completedAtElapsed, 'ギャロン追放', currentYear, 6);
+    }
+
+    /**
+     * 行のイベント発生前提条件・達成可否を評価する（利用可能なら null、不可なら非計上理由オブジェクトを返す）
+     */
+    function evaluateEventAvailability(row, { year, isFinalEmperor, completedAtElapsed }) {
+        if (row.isCustom) return null;
+
+        const isFinalEraOnly = Boolean(row.finalEraOnly) || FINAL_ERA_ONLY_EVENTS.has(row.name);
+        if (isFinalEraOnly && !isFinalEmperor) {
+            return {
+                reason: '最終世代のみ計上',
+                tooltip: '最終皇帝登場後のみ計上されます',
+                badgeVariant: 'subinfo'
+            };
+        }
+
+        const simplePrereq = SIMPLE_PREREQUISITES[row.name];
+        if (simplePrereq && !completedAtElapsed.has(simplePrereq)) {
+            return {
+                reason: `前提未達（${simplePrereq}）`,
+                tooltip: `先に「${simplePrereq}」を達成している必要があります`,
+                badgeVariant: 'prereq'
+            };
+        }
+
+        switch (row.name) {
+            case '溶岩を破壊する':
+                if (!hasElapsedGenerations(completedAtElapsed, '溶岩を固める', year, 5)) {
+                    return {
+                        reason: '前提未達（溶岩+5世代）',
+                        tooltip: '「溶岩を固める」から5世代以上経過すると発生します',
+                        badgeVariant: 'prereq'
+                    };
+                }
+                break;
+
+            case 'ギャロンの側近撃破':
+            case 'ギャロン追放':
+                if (!isGaronRevoltActive(completedAtElapsed, year)) {
+                    return {
+                        reason: '前提未達（世代未到達）',
+                        tooltip: '「北ロンギット平定」から6世代経過、または「運河要塞解放」から15世代経過で発生します',
+                        badgeVariant: 'prereq'
+                    };
+                }
+                break;
+
+            case '幻の人魚追跡':
+                if (isSunkenShipTriggered(completedAtElapsed, year)) {
+                    return {
+                        reason: '達成不可（沈没船発生）',
+                        tooltip: '「ギャロン追放」から6世代経過で「嵐と沈没船（亡霊ギャロン撃破）」が発生したため達成できなくなります',
+                        badgeVariant: 'blocked'
+                    };
+                }
+                break;
+
+            case '亡霊ギャロン撃破':
+                if (!isSunkenShipTriggered(completedAtElapsed, year)) {
+                    return {
+                        reason: '前提未達（追放+6世代）',
+                        tooltip: '「ギャロン追放」から6世代経過で「嵐と沈没船（亡霊ギャロン撃破）」が発生します',
+                        badgeVariant: 'prereq'
+                    };
+                }
+                break;
+
+            case 'スービエ撃破':
+                if (isGaronRevoltActive(completedAtElapsed, year) && !completedAtElapsed.has('ギャロン追放')) {
+                    return {
+                        reason: '達成不可（ギャロン追放未完了）',
+                        tooltip: '武装商船団反乱の発生後、「ギャロン追放」をクリアするまで達成できなくなります',
+                        badgeVariant: 'blocked'
+                    };
+                }
+                if (!hasElapsedGenerations(completedAtElapsed, 'ギャロン追放', year, 16) && !isFinalEmperor) {
+                    return {
+                        reason: '前提未達（追放+16世代/最終）',
+                        tooltip: '「ギャロン追放」から16世代経過、または最終皇帝登場で発生します',
+                        badgeVariant: 'prereq'
+                    };
+                }
+                break;
+
+            case '南ロンギット平定':
+                if (!completedAtElapsed.has('亡霊ギャロン撃破') && !completedAtElapsed.has('スービエ撃破')) {
+                    return {
+                        reason: '前提未達（沈没船/スービエ）',
+                        tooltip: '「嵐と沈没船（亡霊ギャロン撃破）」または「スービエ撃破」の達成が前提です',
+                        badgeVariant: 'prereq'
+                    };
+                }
+                break;
+
+            default:
+                break;
+        }
+
+        return null;
+    }
+
     /**
      * 全行の計算結果とサマリーを算出
      */
     function calculateAll() {
         let year = INITIAL_YEAR;
-        let generation = 1;
         let isFinalEmperor = false;
         let jumpCount = 0;
 
@@ -458,15 +591,24 @@
 
         let cumulativeEnemyPts = 0;
         let totalBattles = 0;
+        const completedAtElapsed = new Map();
 
         const results = state.rows.map((row) => {
             if (!row.enabled) {
                 return createDisabledCalcResult('計上対象外');
             }
 
-            const isFinalEraOnly = !row.isCustom && (row.finalEraOnly || FINAL_ERA_ONLY_EVENTS.has(row.name));
-            if (isFinalEraOnly && !isFinalEmperor) {
-                return createDisabledCalcResult('最終世代のみ計上');
+            const unavailable = evaluateEventAvailability(row, {
+                year,
+                isFinalEmperor,
+                completedAtElapsed
+            });
+            if (unavailable) {
+                return createDisabledCalcResult(
+                    unavailable.reason,
+                    unavailable.tooltip,
+                    unavailable.badgeVariant
+                );
             }
 
             const isCoronation = !row.isCustom && (row.isCoronation || CORONATION_EVENTS.has(row.name));
@@ -477,10 +619,9 @@
                 year += 1;
             }
 
-            // 2. この行の表示用年代・世代
+            // 2. この行の表示用年代・ヒラガ世代（3世始まり＋経過年数÷32）
             const displayYear = year;
-            const isFinalDisplay = isFinalEmperor;
-            const displayGen = isFinalEmperor ? '最終' : generation;
+            const displayGen = getHiragaGeneration(displayYear);
 
             // 3. 敵勢力ポイント計算（戴冠でも通常通り加算）
             const battles = parseNonNegativeInt(row.battles);
@@ -508,6 +649,11 @@
             // 7. 「戴冠」の特殊処理：年代ジャンプに用いる現年代の戦闘回数カウントをリセット
             if (isCoronation) {
                 eraBattles = 0;
+            }
+
+            // 達成済みイベントの記録（経過年(÷32)を基準値として保持）
+            if (!row.isCustom && !completedAtElapsed.has(row.name)) {
+                completedAtElapsed.set(row.name, displayGen);
             }
 
             const eraEventPtsAfter = eraEventPts;
@@ -539,8 +685,6 @@
 
                 if (toFinalEmperor) {
                     isFinalEmperor = true;
-                } else {
-                    generation += 1;
                 }
 
                 // ジャンプ後、現年代カウンタをリセット
@@ -552,7 +696,6 @@
                 enabled: true,
                 year: displayYear,
                 generation: displayGen,
-                isFinalDisplay,
                 enemyPts: rowEnemyPts,
                 cumulativeEnemyPts,
                 enemyLevel,
@@ -568,7 +711,7 @@
 
         const summary = {
             year,
-            generation,
+            generation: getHiragaGeneration(year),
             isFinalEmperor,
             jumpCount,
             cumulativeEnemyPts,
@@ -612,8 +755,8 @@
     <tr>
       <th style="width: 38px;" title="ドラッグして並び替え">順</th>
       <th style="width: 44px;" title="チェックONの行を計算対象にする">計上</th>
-      <th style="width: 50px;">世代</th>
-      <th style="width: 50px;">年代</th>
+      <th style="width: 62px;">帝国歴</th>
+      <th style="width: 82px;">ヒラガ世代</th>
       <th style="width: 82px;">敵勢力Lv</th>
       <th style="width: 96px;">敵勢力Pt</th>
       <th class="col-event">イベント</th>
@@ -629,8 +772,9 @@
 
     function buildRemarkHtml(calc) {
         if (!calc.enabled) {
-            if (calc.disabledReason === '最終世代のみ計上') {
-                return '<span class="badge badge-subinfo" title="最終皇帝登場後（世代が「最終」になってから）のみ計上されます">最終世代のみ計上</span>';
+            if (calc.disabledBadgeVariant) {
+                const titleAttr = calc.disabledTooltip ? ` title="${escapeHtml(calc.disabledTooltip)}"` : '';
+                return `<span class="badge badge-${escapeHtml(calc.disabledBadgeVariant)}"${titleAttr}>${escapeHtml(calc.disabledReason)}</span>`;
             }
             return escapeHtml(calc.disabledReason || '計上対象外');
         }
@@ -735,8 +879,8 @@
       aria-label="${escapeHtml(row.name || '行')}の計上オンオフ"
     />
   </td>
-  <td class="cell-center cell-gen" data-calc="gen"></td>
   <td class="cell-center cell-year" data-calc="year"></td>
+  <td class="cell-center cell-gen" data-calc="gen"></td>
   <td class="cell-center cell-level" data-calc="level"></td>
   <td class="cell-num cell-cum-pt" data-calc="cumPts"></td>
   <td>${buildEventCellHtml(row)}</td>
@@ -767,7 +911,6 @@
         if (yearEl) yearEl.textContent = calc.enabled ? calc.year : '-';
         if (genEl) {
             genEl.textContent = calc.enabled ? calc.generation : '-';
-            genEl.classList.toggle('is-final', Boolean(calc.isFinalDisplay));
         }
         if (enemyPtsEl) enemyPtsEl.textContent = calc.enabled ? `+${calc.enemyPts}` : '-';
         if (cumPtsEl) cumPtsEl.textContent = calc.enabled ? calc.cumulativeEnemyPts.toLocaleString() : '-';
@@ -821,13 +964,8 @@
         document.getElementById('sum-year-sub').textContent = `累計経過年(÷32): ${totalElapsed}`;
 
         const genEl = document.getElementById('sum-gen');
-        if (summary.isFinalEmperor) {
-            genEl.textContent = '最終';
-            genEl.classList.add('final-emperor');
-        } else {
-            genEl.textContent = `第${summary.generation}世代`;
-            genEl.classList.remove('final-emperor');
-        }
+        genEl.textContent = `ヒラガ${summary.generation}世`;
+        genEl.classList.remove('final-emperor');
         document.getElementById('sum-gen-sub').textContent = `年代ジャンプ: ${summary.jumpCount}回`;
 
         document.getElementById('sum-enemy-pts').textContent = `${summary.cumulativeEnemyPts.toLocaleString()} pt`;

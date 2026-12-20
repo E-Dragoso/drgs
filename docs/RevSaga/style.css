@@ -390,6 +390,8 @@
 
     .cell-gen {
       font-weight: 700;
+      font-family: var(--font-mono);
+      font-variant-numeric: tabular-nums;
       color: #c7d2fe;
     }
 
@@ -642,6 +644,18 @@
       border: 1px solid rgba(148, 163, 184, 0.25);
       font-family: var(--font-mono);
       font-weight: 600;
+    }
+
+    .badge-prereq {
+      background: rgba(245, 158, 11, 0.15);
+      color: #fcd34d;
+      border: 1px solid rgba(245, 158, 11, 0.38);
+    }
+
+    .badge-blocked {
+      background: rgba(244, 63, 94, 0.16);
+      color: #fda4af;
+      border: 1px solid rgba(244, 63, 94, 0.42);
     }
 
     /* ==========================================================================
