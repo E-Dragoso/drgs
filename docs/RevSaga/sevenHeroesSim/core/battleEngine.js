@@ -420,7 +420,9 @@ export class BattleEngine {
           this.log(`✨ ${member.name}は${target.name}に「${spell.name}」を唱えた！ ${healText}！`);
         }
       } else if (spell.type === "magic_dmg") {
-        const isWeak = this.getWeaknesses().includes(spell.attr);
+        const spellAttrs = Array.isArray(spell.attrs) ? spell.attrs : (spell.attr ? [spell.attr] : []);
+        const weaknesses = this.getWeaknesses();
+        const isWeak = spellAttrs.some(a => weaknesses.includes(a));
         const isCritical = member.abilities.includes("critical") && Math.random() < 0.2;
         const dmg = calculateSpellDamage({
           magic: member.mag,
@@ -433,7 +435,7 @@ export class BattleEngine {
           isCritical,
           isFullHp: member.hp === member.maxHp,
           leylineState: this.leyline,
-          spellAttr: spell.attr
+          spellAttr: spellAttrs.join("・")
         });
         const tags = [isCritical ? "Critical!" : "", isWeak ? "Weak!" : ""].filter(Boolean).join("・");
         this.enemyHp = Math.max(0, this.enemyHp - dmg);
@@ -456,10 +458,10 @@ export class BattleEngine {
           const healed = member.hp - prevHp;
           if (healed > 0) this.recentHeals.push({ memberId: member.id, amount: healed });
           this.log(`${member.name}の「${spell.name}」！ ${dmg.toLocaleString()}ダメージ＆HPが${healed.toLocaleString()}回復！${tags ? `（${tags}）` : ""}`);
-          this.updateLeyline(spell.attr, false);
+          spellAttrs.forEach(a => this.updateLeyline(a, false));
         } else {
           this.log(`${member.name}の「${spell.name}」！ ${dmg.toLocaleString()}ダメージ！${tags ? `（${tags}）` : ""}`);
-          this.updateLeyline(spell.attr, false);
+          spellAttrs.forEach(a => this.updateLeyline(a, false));
         }
         if (member.isInvisible) {
           member.isInvisible = false;
@@ -536,7 +538,9 @@ export class BattleEngine {
             const spell = [...attackSpells].sort(
               (a, b) => (b.power * (b.count || 1)) - (a.power * (a.count || 1))
             )[0];
-            const isWeak = this.getWeaknesses().includes(spell.attr);
+            const spellAttrs = Array.isArray(spell.attrs) ? spell.attrs : (spell.attr ? [spell.attr] : []);
+            const weaknesses = this.getWeaknesses();
+            const isWeak = spellAttrs.some(a => weaknesses.includes(a));
             const isCritical = pMem.abilities.includes("critical") && Math.random() < 0.2;
             const rawSpellDmg = calculateSpellDamage({
               magic: pMem.mag,
@@ -549,14 +553,14 @@ export class BattleEngine {
               isCritical,
               isFullHp: pMem.hp === pMem.maxHp,
               leylineState: this.leyline,
-              spellAttr: spell.attr
+              spellAttr: spellAttrs.join("・")
             });
             const dmg = Math.floor(rawSpellDmg * 1.5);
             if (spell.clearLeyline) this.leyline = "none";
 
             totalDmg += dmg;
             usedSkillLogs.push(`${pMem.name}(${spell.name})`);
-            usedAttrs.push(spell.attr);
+            usedAttrs.push(spellAttrs.join("・"));
           } else {
             // 攻撃術も未所持の場合は素手パンチ（威力10・Lv10）で参加
             const dmg = calculateWeaponDamage({
@@ -805,9 +809,10 @@ export class BattleEngine {
         });
       } else {
         const spell = chosen.data;
+        const spellAttrs = Array.isArray(spell.attrs) ? spell.attrs : (spell.attr ? [spell.attr] : []);
         attacker.usedTwoHandedAttack = false;
         isPhys = false;
-        attr = spell.attr;
+        attr = spellAttrs.join("・");
         drainHp = Boolean(spell.drainHp);
         hits = spell.count || 1;
         calcHitDamage = (isShieldActivated = false) => calculateSpellDamage({
@@ -821,7 +826,7 @@ export class BattleEngine {
           isCritical: attacker.abilities.includes("critical") && Math.random() < 0.2,
           isFullHp: attacker.hp === attacker.maxHp,
           leylineState: this.leyline,
-          spellAttr: spell.attr
+          spellAttr: attr
         });
       }
     } else {
