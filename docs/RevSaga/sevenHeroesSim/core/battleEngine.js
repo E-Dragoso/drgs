@@ -729,14 +729,24 @@ export class BattleEngine {
     this.log(this.lastPlayerActionLog);
   }
 
-  performRandomAllyAttack(attacker, target, stateLabel) {
+    performRandomAllyAttack(attacker, target, stateLabel) {
     const TWO_HANDED_WEAPONS = ["大剣", "槍", "弓", "体術"];
 
+    // 構え・カウンター技（isCounter / isStance）や回復技（healAll）を除外し、対象を取る攻撃技（power > 0）のみ抽出
     const usableSkills = (attacker.skills || []).filter(s => {
       const isBroken = s.weaponSlot === 2 ? attacker.weapon2Broken : attacker.weapon1Broken;
-      return !isBroken && attacker.bp >= s.bp;
+      return (
+        !isBroken &&
+        !s.isCounter &&
+        !s.isStance &&
+        !s.healAll &&
+        (s.power || 0) > 0 &&
+        attacker.bp >= s.bp
+      );
     });
-    const usableSpells = (attacker.spells || []).filter(s => s.type === "magic_dmg" && attacker.bp >= s.bp);
+    const usableSpells = (attacker.spells || []).filter(
+      s => s.type === "magic_dmg" && (s.power || 0) > 0 && attacker.bp >= s.bp
+    );
     const allOptions = [
       ...usableSkills.map(s => ({ kind: "SKILL", data: s })),
       ...usableSpells.map(s => ({ kind: "SPELL", data: s }))
@@ -763,7 +773,11 @@ export class BattleEngine {
 
       if (chosen.kind === "SKILL") {
         const skill = chosen.data;
-        const effectiveWeaponType = skill.skillWeaponType || attacker.weaponType;
+        const isSecondWeapon = skill.weaponSlot === 2;
+        const effectiveWeaponType = skill.skillWeaponType || (isSecondWeapon ? attacker.weapon2Type : attacker.weaponType);
+        const effectiveWeaponAtk = isSecondWeapon ? (attacker.weapon2Atk || 0) : attacker.weaponAtk;
+        const effectiveSkillLevel = isSecondWeapon ? (attacker.weapon2SkillLevel || 10) : attacker.skillLevel;
+
         attacker.usedTwoHandedAttack = TWO_HANDED_WEAPONS.includes(effectiveWeaponType);
         isPhys = true;
         attr = skill.attr;
@@ -773,10 +787,10 @@ export class BattleEngine {
           strength: this.getEffectiveStr(attacker),
           dexterity: attacker.dex,
           speed: this.getEffectiveSpeed(attacker),
-          weaponVal: attacker.weaponAtk,
+          weaponVal: effectiveWeaponAtk,
           power: skill.power,
           count: 1, // 1ヒットずつ個別計算するため 1 固定
-          level: attacker.skillLevel,
+          level: effectiveSkillLevel,
           rnd: skill.rnd ?? 5,
           rndMin: skill.rndMin ?? null,
           enemyDef: getTargetAllyDef(target.pDef, isShieldActivated),
@@ -1401,7 +1415,7 @@ export class BattleEngine {
     }
 
     // 3. オートパリイ判定（物理攻撃時・40%・カウンター待機中および連携中は発動しない）
-    if (!action.isEnemyChain && action.isPhys && !target.isCounterStance && target.abilities.includes("auto_parry") && target.hasSword && Math.random() < 0.4) {
+    if (!action.isEnemyChain && action.isPhys && !target.counterStance && target.abilities.includes("auto_parry") && target.hasSword && Math.random() < 0.4) {
       this.recentDefenses.push({ memberId: target.id, type: "parry", icon: "⚔️" });
       this.log(`${isMultiTarget ? "" : `${heroData.name}の「${action.name}」を`}${target.name}はオートパリイ！`);
       return;
@@ -1701,7 +1715,7 @@ export class BattleEngine {
         }
       }
       m.isDefending = false;
-      m.isCounterStance = false;
+      m.isCounterStance = null;
       m.actedThisTurn = false;
       m.usedTwoHandedAttack = false;
       m.isMarionette = false;
