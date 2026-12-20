@@ -729,7 +729,7 @@ export class BattleEngine {
     this.log(this.lastPlayerActionLog);
   }
 
-    performRandomAllyAttack(attacker, target, stateLabel) {
+  performRandomAllyAttack(attacker, target, stateLabel) {
     const TWO_HANDED_WEAPONS = ["大剣", "槍", "弓", "体術"];
 
     // 構え・カウンター技（isCounter / isStance）や回復技（healAll）を除外し、対象を取る攻撃技（power > 0）のみ抽出
@@ -1715,7 +1715,7 @@ export class BattleEngine {
         }
       }
       m.isDefending = false;
-      m.isCounterStance = null;
+      m.counterStance = null;
       m.actedThisTurn = false;
       m.usedTwoHandedAttack = false;
       m.isMarionette = false;
@@ -1735,7 +1735,7 @@ export class BattleEngine {
     if (this.enemyHp <= 0) {
       this.enemyHp = 0;
       this.status = "WIN";
-      this.log("🎉 七英雄を撃破した！！勝利！！");
+      this.log("🎉 七英雄との戦いにピリオドを打つ！");
     }
   }
 

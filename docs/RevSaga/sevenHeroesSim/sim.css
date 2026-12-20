@@ -1,12 +1,211 @@
 :root {
+  /* === ベースカラー（ダークモード既定） === */
   --bg: #12151c;
   --panel: #1b202b;
+  --enemy-panel-bg: var(--panel);
+  --surface: #151922;
+  --surface-alt: #1e2433;
+  --surface-log: #0f1218;
+  --input-bg: #252c3b;
+  --input-hover: #313b4f;
   --border: #2e3646;
+  --border-subtle: #334155;
   --text: #e6eaf2;
   --muted: #9aa5b8;
   --accent: #3b82f6;
+  --accent-hover: #2563eb;
   --danger: #ef4444;
   --success: #10b981;
+  --warn: #f59e0b;
+
+  /* === 編成パラメータ文字色 === */
+  --stat-normal: #ffffff;
+  --stat-up: #facc15;
+  --stat-down: #f87171;
+  --stat-speed: #38bdf8;
+  --stat-mdef: #f472b6;
+  --hp-half: #facc15;
+  --hp-quarter: #f87171;
+  --status-text: #f472b6;
+
+  /* === 陣形グリッド === */
+  --checker-dark: #161b24;
+  --checker-light: #232a38;
+  --assigned-tag: #93c5fd;
+
+  /* === タイムライン・ログ === */
+  --tl-ally-bg: #1e3a5f;
+  --tl-enemy-bg: #4c1d24;
+  --tl-skill-text: #fca5a5;
+  --tl-od-bg: #422006;
+  --log-divider-bg: #1e293b;
+  --log-divider-text: #93c5fd;
+  --log-border-dash: #222834;
+
+  /* === バトル画面・コマンド・連携 === */
+  --cmd-panel-bg: linear-gradient(180deg, #1c2230 0%, #141822 100%);
+  --cmd-prompt: #fde047;
+  --cmd-tab-bg: #232a3a;
+  --cmd-tab-text: #cbd5e1;
+  --cmd-row-bg: rgba(30, 41, 59, 0.75);
+  --cmd-row-hover: linear-gradient(90deg, rgba(202, 138, 4, 0.35) 0%, rgba(30, 41, 59, 0.85) 100%);
+  --cmd-od-hover: linear-gradient(90deg, rgba(2, 132, 199, 0.45) 0%, rgba(30, 41, 59, 0.85) 100%);
+  --cmd-right-text: #e2e8f0;
+  --desc-text: #cbd5e1;
+  --od-logo: #7dd3fc;
+  --od-num: #e0f2fe;
+  --od-count: #fbbf24;
+  --bar-bg: #2d3442;
+  --leyline-active-bg: #2e1065;
+  --leyline-active-text: #f3e8ff;
+  --formation-btn-bg: #1e293b;
+  --formation-btn-hover: #334155;
+  --formation-btn-text: #fde047;
+  --sparked-text: #fde047;
+
+  /* === 路線図アリーナ === */
+  --arena-bg: radial-gradient(circle, #1e2433 45%, #12151c 75%);
+  --hero-node-bg: #4c1d24;
+  --hero-node-text: #fecaca;
+  --hero-node-active-bg: #991b1b;
+  --hero-node-active-text: #fef08a;
+}
+
+/* === ライトモード（OS設定自動追従 ＆ body.light-mode クラス対応） === */
+@media (prefers-color-scheme: light) {
+  :root:not(.dark-mode) {
+    --bg: #f1f5f9;
+    --panel: #ffffff;
+    --enemy-panel-bg: #334155;
+    --surface: #e2e8f0;
+    --surface-alt: #cbd5e1;
+    --surface-log: #f8fafc;
+    --input-bg: #ffffff;
+    --input-hover: #f1f5f9;
+    --border: #cbd5e1;
+    --border-subtle: #94a3b8;
+    --text: #0f172a;
+    --muted: #475569;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --danger: #dc2626;
+    --success: #059669;
+    --warn: #d97706;
+
+    --stat-normal: #0f172a;
+    --stat-up: #b45309;
+    --stat-down: #dc2626;
+    --stat-speed: #0284c7;
+    --stat-mdef: #db2777;
+    --hp-half: #b45309;
+    --hp-quarter: #dc2626;
+    --status-text: #be185d;
+
+    --checker-dark: #cbd5e1;
+    --checker-light: #e2e8f0;
+    --assigned-tag: #1d4ed8;
+
+    --tl-ally-bg: #dbeafe;
+    --tl-enemy-bg: #fee2e2;
+    --tl-skill-text: #b91c1c;
+    --tl-od-bg: #fef3c7;
+    --log-divider-bg: #e2e8f0;
+    --log-divider-text: #1d4ed8;
+    --log-border-dash: #cbd5e1;
+
+    --cmd-panel-bg: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+    --cmd-prompt: #b45309;
+    --cmd-tab-bg: #e2e8f0;
+    --cmd-tab-text: #334155;
+    --cmd-row-bg: #f8fafc;
+    --cmd-row-hover: linear-gradient(90deg, rgba(245, 158, 11, 0.22) 0%, #f1f5f9 100%);
+    --cmd-od-hover: linear-gradient(90deg, rgba(14, 165, 233, 0.22) 0%, #f1f5f9 100%);
+    --cmd-right-text: #0f172a;
+    --desc-text: #334155;
+    --od-logo: #0284c7;
+    --od-num: #0369a1;
+    --od-count: #b45309;
+    --bar-bg: #cbd5e1;
+    --leyline-active-bg: #f3e8ff;
+    --leyline-active-text: #581c87;
+    --formation-btn-bg: #fef9c3;
+    --formation-btn-hover: #fef08a;
+    --formation-btn-text: #854d0e;
+    --sparked-text: #b45309;
+
+    --arena-bg: radial-gradient(circle, #334155 45%, #1e293b 75%);
+    --hero-node-bg: #fee2e2;
+    --hero-node-text: #991b1b;
+    --hero-node-active-bg: #dc2626;
+    --hero-node-active-text: #ffffff;
+  }
+}
+
+body.light-mode {
+  --bg: #f1f5f9;
+  --panel: #ffffff;
+  --enemy-panel-bg: #334155;
+  --surface: #e2e8f0;
+  --surface-alt: #cbd5e1;
+  --surface-log: #f8fafc;
+  --input-bg: #ffffff;
+  --input-hover: #f1f5f9;
+  --border: #cbd5e1;
+  --border-subtle: #94a3b8;
+  --text: #0f172a;
+  --muted: #475569;
+  --accent: #2563eb;
+  --accent-hover: #1d4ed8;
+  --danger: #dc2626;
+  --success: #059669;
+  --warn: #d97706;
+
+  --stat-normal: #0f172a;
+  --stat-up: #b45309;
+  --stat-down: #dc2626;
+  --stat-speed: #0284c7;
+  --stat-mdef: #db2777;
+  --hp-half: #b45309;
+  --hp-quarter: #dc2626;
+  --status-text: #be185d;
+
+  --checker-dark: #cbd5e1;
+  --checker-light: #e2e8f0;
+  --assigned-tag: #1d4ed8;
+
+  --tl-ally-bg: #dbeafe;
+  --tl-enemy-bg: #fee2e2;
+  --tl-skill-text: #b91c1c;
+  --tl-od-bg: #fef3c7;
+  --log-divider-bg: #e2e8f0;
+  --log-divider-text: #1d4ed8;
+  --log-border-dash: #cbd5e1;
+
+  --cmd-panel-bg: linear-gradient(180deg, #ffffff 0%, #f1f5f9 100%);
+  --cmd-prompt: #b45309;
+  --cmd-tab-bg: #e2e8f0;
+  --cmd-tab-text: #334155;
+  --cmd-row-bg: #f8fafc;
+  --cmd-row-hover: linear-gradient(90deg, rgba(245, 158, 11, 0.22) 0%, #f1f5f9 100%);
+  --cmd-od-hover: linear-gradient(90deg, rgba(14, 165, 233, 0.22) 0%, #f1f5f9 100%);
+  --cmd-right-text: #0f172a;
+  --desc-text: #334155;
+  --od-logo: #0284c7;
+  --od-num: #0369a1;
+  --od-count: #b45309;
+  --bar-bg: #cbd5e1;
+  --leyline-active-bg: #f3e8ff;
+  --leyline-active-text: #581c87;
+  --formation-btn-bg: #fef9c3;
+  --formation-btn-hover: #fef08a;
+  --formation-btn-text: #854d0e;
+  --sparked-text: #b45309;
+
+  --arena-bg: radial-gradient(circle, #334155 45%, #1e293b 75%);
+  --hero-node-bg: #fee2e2;
+  --hero-node-text: #991b1b;
+  --hero-node-active-bg: #dc2626;
+  --hero-node-active-text: #ffffff;
 }
 
 * {
@@ -82,16 +281,22 @@ main {
   align-items: center;
 }
 
-/* 36行目付近を置換 */
 select,
 button,
+input[type="text"],
 input[type="number"] {
-  background: #252c3b;
+  background: var(--input-bg);
   color: var(--text);
   border: 1px solid var(--border);
   border-radius: 4px;
   padding: 6px 10px;
   font-size: 0.9rem;
+}
+
+#emperor-name-control {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .formation-table input[type="number"] {
@@ -106,18 +311,19 @@ button {
 }
 
 button:hover {
-  background: #313b4f;
+  background: var(--input-hover);
 }
 
 .primary-btn {
   background: var(--accent);
   border-color: var(--accent);
+  color: #ffffff;
   font-weight: bold;
   padding: 10px 24px;
 }
 
 .primary-btn:hover {
-  background: #2563eb;
+  background: var(--accent-hover);
 }
 
 /* PT編成グリッド（左端ラベル列 + 配置1〜5） */
@@ -130,7 +336,7 @@ button:hover {
 }
 
 .member-card {
-  background: #151922;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 10px;
@@ -169,7 +375,7 @@ button:hover {
 }
 
 .member-card input[type="text"] {
-  background: #1b202b;
+  background: var(--panel);
   color: var(--muted);
   border: 1px solid var(--border);
   border-radius: 4px;
@@ -186,7 +392,7 @@ button:hover {
 }
 
 .timeline-card.od-preview {
-  background: #422006;
+  background: var(--tl-od-bg);
   border-top-color: #fbbf24;
   outline: 2px solid #fbbf24;
   box-shadow: 0 0 12px rgba(251, 191, 36, 0.65);
@@ -201,7 +407,7 @@ button:hover {
 .def-summary {
   font-size: 0.78rem;
   padding: 6px;
-  background: #1e2433;
+  background: var(--surface-alt);
   border-radius: 4px;
   margin-top: auto;
 }
@@ -278,7 +484,8 @@ button:hover {
   display: flex;
   align-items: center;
   padding: 0 8px;
-  background: #252c3b;
+  background: var(--input-bg);
+  border: 1px solid var(--border);
   border-radius: 4px;
   font-size: 0.78rem;
   font-weight: bold;
@@ -293,19 +500,19 @@ button:hover {
 }
 
 .timeline-card.ally {
-  background: #1e3a5f;
+  background: var(--tl-ally-bg);
   border-top-color: var(--accent);
 }
 
 .timeline-card.enemy {
-  background: #4c1d24;
+  background: var(--tl-enemy-bg);
   border-top-color: var(--danger);
 }
 
 .timeline-card.current {
-  outline: 2px solid #fbbf24;
+  outline: 2px solid #f59e0b;
   font-weight: bold;
-  box-shadow: 0 0 8px rgba(251, 191, 36, 0.35);
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.4);
 }
 
 .tl-name {
@@ -314,7 +521,7 @@ button:hover {
 
 .tl-skill {
   font-size: 0.72rem;
-  color: #fca5a5;
+  color: var(--tl-skill-text);
   white-space: nowrap;
 }
 
@@ -337,7 +544,8 @@ button:hover {
   height: 445px;
   max-height: 445px;
   overflow-y: auto;
-  background: #0f1218;
+  background: var(--surface-log);
+  border: 1px solid var(--border);
   border-radius: 4px;
   padding: 8px;
   margin-top: 8px;
@@ -347,17 +555,17 @@ button:hover {
 .battle-log-box p {
   margin: 0 0 6px;
   padding-bottom: 4px;
-  border-bottom: 1px dashed #222834;
+  border-bottom: 1px dashed var(--log-border-dash);
 }
 
 .battle-log-box p.log-turn-divider {
   margin-top: 10px;
   padding: 4px 8px;
-  background: #1e293b;
+  background: var(--log-divider-bg);
   border-left: 3px solid var(--accent);
   border-bottom: none;
   font-weight: bold;
-  color: #93c5fd;
+  color: var(--log-divider-text);
   border-radius: 3px;
 }
 
@@ -365,7 +573,7 @@ button:hover {
 .od-panel {
   margin-top: 8px;
   padding-top: 8px;
-  border-top: 1px solid #334155;
+  border-top: 1px solid var(--border-subtle);
 }
 
 .od-header {
@@ -377,7 +585,7 @@ button:hover {
 }
 
 .od-count-label {
-  color: #fbbf24;
+  color: var(--od-count);
   font-size: 0.85rem;
 }
 
@@ -391,7 +599,7 @@ button:hover {
 }
 
 .badge {
-  background: #262e3d;
+  background: var(--surface-alt);
   padding: 4px 8px;
   border-radius: 4px;
   font-size: 0.82rem;
@@ -400,7 +608,7 @@ button:hover {
 .hp-bar-bg {
   width: 100%;
   height: 14px;
-  background: #2d3442;
+  background: var(--bar-bg);
   border-radius: 9px;
   overflow: hidden;
   margin: 4px 0;
@@ -420,12 +628,12 @@ button:hover {
 }
 
 .b-card.dead {
-  opacity: 0.4;
+  opacity: 0.45;
   border-color: var(--danger);
 }
 
 .b-card {
-  background: #151922;
+  background: var(--surface);
   border: 1px solid var(--border);
   padding: 6px 8px;
   border-radius: 6px;
@@ -438,7 +646,7 @@ button:hover {
 .b-evasion-box {
   margin-top: auto;
   padding-top: 4px;
-  border-top: 1px dashed #2e3646;
+  border-top: 1px dashed var(--border);
   font-size: 0.74rem;
 }
 
@@ -449,7 +657,7 @@ button:hover {
 }
 
 .b-evasion-item {
-  color: #cbd5e1;
+  color: var(--text);
   line-height: 1.35;
   white-space: nowrap;
   overflow: hidden;
@@ -457,11 +665,12 @@ button:hover {
 }
 
 .b-evasion-item.sparked {
-  color: #fde047;
+  color: var(--sparked-text);
+  font-weight: bold;
 }
 
 .b-evasion-empty {
-  color: #64748b;
+  color: var(--muted);
   font-size: 0.72rem;
 }
 
@@ -499,21 +708,21 @@ button:hover {
   display: grid;
   grid-template-columns: repeat(5, 44px);
   grid-template-rows: repeat(5, 44px);
-  border: 2px solid #64748b;
-  background: #1e2430;
+  border: 2px solid var(--border-subtle);
+  background: var(--surface-alt);
   position: relative;
 }
 
 .f-cell {
-  border: 1px solid #334155;
+  border: 1px solid var(--border);
 }
 
 .f-cell.checker-dark {
-  background: #161b24;
+  background: var(--checker-dark);
 }
 
 .f-cell.checker-light {
-  background: #232a38;
+  background: var(--checker-light);
 }
 
 .f-marker-wrap {
@@ -542,7 +751,8 @@ button:hover {
 
 .f-assigned-tag {
   font-size: 0.65rem;
-  color: #93c5fd;
+  color: var(--assigned-tag);
+  font-weight: bold;
   white-space: nowrap;
   max-width: 42px;
   overflow: hidden;
@@ -565,14 +775,18 @@ button:hover {
   line-height: 1.25;
 }
 
+.formation-table td {
+  color: var(--stat-normal);
+}
+
 .formation-table th {
-  background: #252c3b;
+  background: var(--surface-alt);
   color: var(--muted);
 }
 
 .def-warn,
 .warn-text {
-  color: #f59e0b;
+  color: var(--warn);
 }
 
 @keyframes card-shake {
@@ -622,7 +836,7 @@ button:hover {
 
 .battle-member-card.is-damaged {
   animation: card-shake 0.35s ease-in-out;
-  border-color: #ef4444;
+  border-color: var(--danger);
 }
 
 .dmg-popup {
@@ -631,12 +845,31 @@ button:hover {
   left: 50%;
   transform: translateX(-50%);
   color: #fca5a5;
-  text-shadow: 0 2px 4px #000, 0 0 8px #dc2626;
+  text-shadow: 0 1px 2px #000, 0 2px 5px #000, 0 0 8px #dc2626;
   font-size: 1.35rem;
   font-weight: 800;
   pointer-events: none;
   z-index: 10;
   animation: dmg-popup-fade 0.9s ease-out forwards;
+}
+
+.heal-popup {
+  position: absolute;
+  top: 28%;
+  left: 50%;
+  transform: translateX(-50%);
+  color: #6ee7b7;
+  text-shadow: 0 1px 2px #000, 0 2px 5px #000, 0 0 8px #059669;
+  font-size: 1.35rem;
+  font-weight: 800;
+  pointer-events: none;
+  z-index: 10;
+  animation: dmg-popup-fade 0.9s ease-out forwards;
+}
+
+.dmg-popup.is-shielded {
+  color: #7dd3fc;
+  text-shadow: 0 1px 2px #000, 0 2px 5px #000, 0 0 8px #0284c7;
 }
 
 .enemy-hp-header {
@@ -652,27 +885,27 @@ button:hover {
   font-weight: bold;
   padding: 4px 12px;
   border-radius: 6px;
-  background: #252c3b;
-  border: 1px solid #3b465e;
+  background: var(--surface-alt);
+  border: 1px solid var(--border);
 }
 
 .leyline-badge.active {
-  background: #2e1065;
+  background: var(--leyline-active-bg);
   border-color: #9333ea;
-  color: #f3e8ff;
+  color: var(--leyline-active-text);
 }
 
 .weakness-row {
   margin-top: 4px;
   font-size: 0.82rem;
-  color: #cbd5e1;
+  color: var(--muted);
   text-align: center;
 }
 
 .od-bar-bg {
   width: 100%;
   height: 9px;
-  background: #2d3442;
+  background: var(--bar-bg);
   border-radius: 6px;
   overflow: hidden;
   margin-bottom: 6px;
@@ -702,9 +935,9 @@ button:hover {
   height: 184px;
   border-radius: 50%;
   overflow: hidden;
-  background: radial-gradient(circle, #1e2433 45%, #12151c 75%);
-  border: 1px solid #2e3646;
-  box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.85);
+  background: var(--arena-bg);
+  border: 1px solid var(--border);
+  box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.45);
 }
 
 .rail-bg-svg {
@@ -721,30 +954,33 @@ button:hover {
 
 .rail-hero-node {
   position: absolute;
-  transform: translate(-50%, -50%);
-  background: #4c1d24;
-  border: 1.5px solid #ef4444;
-  color: #fecaca;
+  transform: translate(-50%, -50%) scale(1);
+  background: var(--hero-node-bg);
+  border: 1.5px solid var(--danger);
+  color: var(--hero-node-text);
   font-size: 0.74rem;
   font-weight: bold;
   padding: 1px 6px;
   border-radius: 999px;
   white-space: nowrap;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.8);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
   line-height: 1.35;
-  transition: transform 0.22s ease-out, box-shadow 0.22s ease-out;
+  transition: left 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    top 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.35s ease-out;
 }
 
 .rail-hero-node.is-enlarged {
-transform: translate(-50%, -50%) scale(1.5);
-z-index: 20;
-box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
+  transform: translate(-50%, -50%) scale(3);
+  z-index: 20;
+  box-shadow: 0 0 18px rgba(244, 63, 94, 0.95);
 }
 
 .rail-hero-node.active {
-  background: #991b1b;
+  background: var(--hero-node-active-bg);
   border-color: #fbbf24;
-  color: #fef08a;
+  color: var(--hero-node-active-text);
   box-shadow: 0 0 10px rgba(251, 191, 36, 0.8);
   z-index: 2;
 }
@@ -771,8 +1007,8 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
   }
 
   100% {
-    box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.85);
-    border-color: #2e3646;
+    box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.45);
+    border-color: var(--border);
     transform: translateX(0) scale(1);
   }
 }
@@ -933,21 +1169,27 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
   display: flex;
   flex-direction: column;
   padding: 8px 10px !important;
-  background: linear-gradient(180deg, #1c2230 0%, #141822 100%);
+  background: var(--cmd-panel-bg);
 }
 
 .rs2-actor-prompt {
   font-size: 0.85rem;
   font-weight: bold;
-  color: #fde047;
+  color: var(--cmd-prompt);
   margin-bottom: 6px;
+}
+
+.rs2-actor-prompt.is-victory {
+  text-align: center;
+  line-height: 1.7;
+  margin: auto 0;
 }
 
 .rs2-tabs {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 3px;
-  border-bottom: 2px solid #475569;
+  border-bottom: 2px solid var(--border-subtle);
   margin-bottom: 6px;
 }
 
@@ -956,9 +1198,9 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
   font-size: 0.84rem;
   font-weight: bold;
   text-align: center;
-  background: #232a3a;
-  color: #cbd5e1;
-  border: 1px solid #334155;
+  background: var(--cmd-tab-bg);
+  color: var(--cmd-tab-text);
+  border: 1px solid var(--border);
   border-bottom: none;
   border-radius: 5px 5px 0 0;
   transition: background 0.15s, color 0.15s;
@@ -1000,19 +1242,20 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
   width: 100%;
   padding: 5px 10px;
   font-size: 0.84rem;
-  background: rgba(30, 41, 59, 0.75);
+  color: var(--text);
+  background: var(--cmd-row-bg);
   border: 1px solid transparent;
-  border-bottom-color: #2e3646;
+  border-bottom-color: var(--border);
   border-radius: 3px;
 }
 
 .rs2-cmd-row:hover:not(:disabled) {
-  background: linear-gradient(90deg, rgba(202, 138, 4, 0.35) 0%, rgba(30, 41, 59, 0.85) 100%);
+  background: var(--cmd-row-hover);
   border-color: #eab308;
 }
 
 .rs2-cmd-row.od-row:hover:not(:disabled) {
-  background: linear-gradient(90deg, rgba(2, 132, 199, 0.45) 0%, rgba(30, 41, 59, 0.85) 100%);
+  background: var(--cmd-od-hover);
   border-color: #38bdf8;
 }
 
@@ -1029,16 +1272,16 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
 
 .cmd-right {
   font-weight: bold;
-  color: #e2e8f0;
+  color: var(--cmd-right-text);
   font-variant-numeric: tabular-nums;
 }
 
 .rs2-desc-bar {
   margin-top: auto;
   padding-top: 5px;
-  border-top: 1px solid #334155;
+  border-top: 1px solid var(--border-subtle);
   font-size: 0.76rem;
-  color: #cbd5e1;
+  color: var(--desc-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1050,6 +1293,35 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
   flex-direction: column;
   justify-content: space-between;
   padding: 8px 12px !important;
+  background: var(--enemy-panel-bg);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not(.dark-mode) .rs2-enemy-panel {
+    color: #f8fafc;
+    border-color: #475569;
+  }
+
+  :root:not(.dark-mode) .rs2-enemy-panel .weakness-row {
+    color: #cbd5e1;
+  }
+
+  :root:not(.dark-mode) .rs2-enemy-panel .hp-bar-bg {
+    background: #1e293b;
+  }
+}
+
+body.light-mode .rs2-enemy-panel {
+  color: #f8fafc;
+  border-color: #475569;
+}
+
+body.light-mode .rs2-enemy-panel .weakness-row {
+  color: #cbd5e1;
+}
+
+body.light-mode .rs2-enemy-panel .hp-bar-bg {
+  background: #1e293b;
 }
 
 .rs2-enemy-panel .rail-arena-wrap {
@@ -1069,8 +1341,8 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
 }
 
 .b-card.is-acting {
-  border-color: #facc15;
-  box-shadow: 0 0 8px rgba(250, 204, 21, 0.35);
+  border-color: #eab308;
+  box-shadow: 0 0 8px rgba(234, 179, 8, 0.45);
 }
 
 .stat-line {
@@ -1085,15 +1357,15 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
   gap: 10px;
   margin-top: 8px;
   padding-top: 6px;
-  border-top: 1px solid #2e3646;
+  border-top: 1px solid var(--border);
 }
 
 .rs2-od-logo {
   font-style: italic;
   font-weight: 800;
   font-size: 0.92rem;
-  color: #7dd3fc;
-  text-shadow: 0 0 6px rgba(56, 189, 248, 0.6);
+  color: var(--od-logo);
+  text-shadow: 0 0 6px rgba(56, 189, 248, 0.45);
   flex-shrink: 0;
 }
 
@@ -1106,7 +1378,7 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
 .rs2-od-num {
   font-size: 0.8rem;
   font-weight: bold;
-  color: #e0f2fe;
+  color: var(--od-num);
   flex-shrink: 0;
 }
 
@@ -1162,8 +1434,8 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
   font-size: 0.78rem;
   font-weight: bold;
   padding: 6px 4px;
-  background: #1e293b;
-  color: #fde047;
+  background: var(--formation-btn-bg);
+  color: var(--formation-btn-text);
   border: 1px solid #eab308;
   border-radius: 5px;
   text-align: center;
@@ -1173,7 +1445,7 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
 }
 
 .rs2-formation-btn:hover {
-  background: #334155;
+  background: var(--formation-btn-hover);
 }
 
 /* 陣形確認モーダル */
@@ -1196,7 +1468,7 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
   width: min(720px, 95vw);
   max-height: 90vh;
   overflow-y: auto;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
   border-color: #eab308;
 }
 
@@ -1211,7 +1483,7 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
   margin: 0;
   border: none;
   padding: 0;
-  color: #fde047;
+  color: var(--cmd-prompt);
 }
 
 #battle-formation-preview-area {
@@ -1236,7 +1508,7 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
 
 .leyline-badge.compact.strong {
   border-color: #ef4444;
-  background: radial-gradient(circle, #450a0a 35%, #2e1065 100%);
+  background: radial-gradient(circle, #7f1d1d 35%, #581c87 100%);
   animation: leyline-strong-aura 1.6s ease-in-out infinite;
 }
 
@@ -1261,40 +1533,36 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
   animation: enemy-core-dissolve 9.15s linear forwards;
 }
 
-/*
-  総時間 9.15s の内訳:
-  0%   〜 21.9% (0.00s〜2.00s): 最初のフラッシュ前の2.0秒停止
-  21.9%〜 24.6% (2.00s〜2.25s): 1回目フラッシュ
-  24.6%〜 31.1% (2.25s〜2.85s): 1拍の間（0.6s停止）
-  31.1%〜 39.9% (2.85s〜3.65s): 2回目・3回目フラッシュ
-  39.9%〜 50.8% (3.65s〜4.65s): 3回目フラッシュ後の1.0秒停止
-  50.8%〜 100%  (4.65s〜9.15s): 4.5秒間かけて震えながら粒子化消滅
-*/
 @keyframes enemy-defeat-flash-shake {
-
-  /* 最初の2秒間停止 */
-  0%,
-  21.9% {
+  0% {
     filter: brightness(1);
-    box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.85);
+    box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.45);
     transform: translate(0, 0) scale(1);
   }
 
-  /* 1回目フラッシュ */
+  21.9% {
+    filter: brightness(1);
+    box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.45);
+    transform: translate(0, 0) scale(1);
+  }
+
   23.2% {
     filter: brightness(4.5) drop-shadow(0 0 20px #ffffff);
     box-shadow: inset 0 0 65px #ffffff, 0 0 34px #ffffff;
   }
 
-  24.6%,
-  31.1% {
-    /* 1回目のあとに1拍の間 */
+  24.6% {
     filter: brightness(1);
-    box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.85);
+    box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.45);
     transform: translate(0, 0) scale(1);
   }
 
-  /* 2回目フラッシュ */
+  31.1% {
+    filter: brightness(1);
+    box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.45);
+    transform: translate(0, 0) scale(1);
+  }
+
   33.1% {
     filter: brightness(4.8) drop-shadow(0 0 24px #ffffff);
     box-shadow: inset 0 0 72px #ffffff, 0 0 38px #ffffff;
@@ -1302,17 +1570,21 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
 
   35.5% {
     filter: brightness(1);
-    box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.85);
+    box-shadow: inset 0 0 16px rgba(0, 0, 0, 0.45);
   }
 
-  /* 3回目フラッシュ */
   37.7% {
     filter: brightness(5.5) drop-shadow(0 0 28px #ffffff);
     box-shadow: inset 0 0 85px #ffffff, 0 0 46px #ffffff;
   }
 
-  /* 3回目フラッシュ後から1秒間停止（39.9%〜50.8%） */
-  39.9%,
+  39.9% {
+    filter: brightness(1.35);
+    box-shadow: inset 0 0 24px rgba(255, 255, 255, 0.35), 0 0 14px rgba(255, 255, 255, 0.25);
+    transform: translate(0, 0) scale(1);
+    opacity: 1;
+  }
+
   50.8% {
     filter: brightness(1.35);
     box-shadow: inset 0 0 24px rgba(255, 255, 255, 0.35), 0 0 14px rgba(255, 255, 255, 0.25);
@@ -1320,7 +1592,6 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
     opacity: 1;
   }
 
-  /* 50.8%〜100%（4.5秒間）: 震えながら徐々に薄れて消滅 */
   54.5% {
     transform: translate(-3px, 1px) scale(1.005);
     opacity: 0.96;
@@ -1395,10 +1666,12 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
   }
 }
 
-/* 内部の路線図と駅名も4.5秒かけて白熱・霧散させる */
 @keyframes enemy-core-dissolve {
+  0% {
+    opacity: 1;
+    filter: none;
+  }
 
-  0%,
   50.8% {
     opacity: 1;
     filter: none;
@@ -1486,7 +1759,7 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  background: #151922;
+  background: var(--surface);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 6px 10px;
@@ -1515,18 +1788,21 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
 }
 
 .stat-up {
-  color: #38bdf8;
+  color: var(--stat-up);
   font-weight: bold;
 }
 
 .stat-down {
-  color: #f87171;
+  color: var(--stat-down);
   font-weight: bold;
 }
 
 .stat-speed {
-  color: #facc15;
-  font-weight: bold;
+  color: var(--stat-speed);
+}
+
+.stat-mdef {
+  color: var(--stat-mdef);
 }
 
 .formation-table th.col-hp,
@@ -1555,13 +1831,15 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
 }
 
 .b-card .stat-line.hp-half,
-.b-card .stat-line.hp-half b {
-  color: #facc15;
+.b-card .stat-line.hp-half b,
+.b-card .b-card-name.hp-half {
+  color: var(--hp-half);
 }
 
 .b-card .stat-line.hp-quarter,
-.b-card .stat-line.hp-quarter b {
-  color: #f87171;
+.b-card .stat-line.hp-quarter b,
+.b-card .b-card-name.hp-quarter {
+  color: var(--hp-quarter);
 }
 
 .b-card .b-card-name {
@@ -1572,7 +1850,7 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
 .b-card .b-status-slot {
   min-height: 1.25rem;
   margin-top: 3px;
-  color: #f472b6;
+  color: var(--status-text);
   font-size: 0.72rem;
   line-height: 1.25;
 }
@@ -1585,13 +1863,16 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
   0% {
     transform: translateY(0);
   }
+
   30% {
     transform: translateY(9px);
     box-shadow: 0 0 10px rgba(56, 189, 248, 0.55);
   }
+
   70% {
     transform: translateY(6px);
   }
+
   100% {
     transform: translateY(0);
   }
@@ -1606,14 +1887,17 @@ box-shadow: 0 0 14px rgba(244, 63, 94, 0.85);
     opacity: 0;
     transform: translate(-50%, 6px) scale(0.75);
   }
+
   25% {
     opacity: 1;
     transform: translate(-50%, -4px) scale(1.15);
   }
+
   75% {
     opacity: 1;
     transform: translate(-50%, -10px) scale(1);
   }
+
   100% {
     opacity: 0;
     transform: translate(-50%, -18px) scale(0.95);

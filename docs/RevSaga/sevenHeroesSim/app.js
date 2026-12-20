@@ -16,9 +16,27 @@ let sharedEvasions = ["soul_steal", "temptation", "none_ev", "none_ev"];
 
 const weaponTypeSelect = document.getElementById("weapon-type-select");
 const formationSelect = document.getElementById("formation-select");
+const emperorNameInput = document.getElementById("emperor-name-input");
+const emperorNameControl = document.getElementById("emperor-name-control");
 const slotsContainer = document.getElementById("party-slots-container");
 const allowAllEquipsCheckbox = document.getElementById("allow-all-equips-checkbox");
 const unlockAllSkillsCheckbox = document.getElementById("unlock-all-skills-checkbox");
+
+let customEmperorName = "てつお";
+
+function getDefaultEmperorName(char) {
+  if (!char || char.class !== "皇帝") return "";
+  return char.female ? "てつこ" : "てつお";
+}
+
+function getSlotDisplayName(slot) {
+  const char = CHARACTERS.find(c => c.id === slot?.charId);
+  if (!char) return "";
+  if (char.class === "皇帝") {
+    return (customEmperorName ?? "").trim() || getDefaultEmperorName(char);
+  }
+  return char.name;
+}
 
 function convertLegacySpellSet(m) {
   if (m.magicLightDark !== undefined) return m;
@@ -50,6 +68,13 @@ function applyWeaponPreset(weaponType) {
       evasions: [...sharedEvasions]
     };
   });
+
+  const empSlot = partyConfig.find(s => CHARACTERS.find(c => c.id === s.charId)?.class === "皇帝");
+  const empChar = empSlot ? CHARACTERS.find(c => c.id === empSlot.charId) : null;
+  customEmperorName = empChar ? getDefaultEmperorName(empChar) : "てつお";
+  if (emperorNameInput) {
+    emperorNameInput.value = customEmperorName;
+  }
 }
 
 function getEligibleCharacters(weaponType) {
@@ -62,6 +87,17 @@ function getEligibleCharacters(weaponType) {
 }
 
 function renderPartySetup() {
+  const empSlot = partyConfig.find(s => CHARACTERS.find(c => c.id === s.charId)?.class === "皇帝");
+  const empChar = empSlot ? CHARACTERS.find(c => c.id === empSlot.charId) : null;
+  if (emperorNameControl && emperorNameInput) {
+    emperorNameControl.style.display = empChar ? "inline-flex" : "none";
+    if (empChar) {
+      if (!customEmperorName) {
+        customEmperorName = getDefaultEmperorName(empChar);
+      }
+      emperorNameInput.value = customEmperorName;
+    }
+  }
   const weaponType = weaponTypeSelect.value;
   const eligibleChars = getEligibleCharacters(weaponType);
   const nonEmperorEligible = eligibleChars.filter(c => c.class !== "皇帝");
@@ -239,6 +275,9 @@ function renderPartySetup() {
       ${abilitySpacersHtml}
     `;
     slotsContainer.appendChild(card);
+    if (isEmperorSlot && !slot.customName) {
+      slot.customName = getDefaultEmperorName(currentChar);
+    }
   });
 
   const allEquipItems = [
@@ -304,8 +343,17 @@ function renderPartySetup() {
           partyConfig[idx].hp = getDefaultHpForChar(firstInClass.id);
         }
       } else if (field === "charId") {
+        const prevChar = CHARACTERS.find(c => c.id === partyConfig[idx].charId);
+        const nextChar = CHARACTERS.find(c => c.id === e.target.value);
         partyConfig[idx].charId = e.target.value;
         partyConfig[idx].hp = getDefaultHpForChar(e.target.value);
+        if (nextChar?.class === "皇帝") {
+          const prevDefault = getDefaultEmperorName(prevChar);
+          if (!customEmperorName || customEmperorName === prevDefault) {
+            customEmperorName = getDefaultEmperorName(nextChar);
+            if (emperorNameInput) emperorNameInput.value = customEmperorName;
+          }
+        }
       } else if (field === "extraAbility") {
         const abIdx = Number(e.target.dataset.abIdx);
         const selectedAbId = e.target.value;
@@ -356,15 +404,15 @@ function renderFormationPreview() {
   }
 
   const markersHtml = formation.slots.map((s, idx) => {
-    const assignedChar = CHARACTERS.find(ch => ch.id === partyConfig[idx]?.charId);
+    const assignedName = getSlotDisplayName(partyConfig[idx]);
     const topPct = (s.row + 0.5) * 20;
     const leftPct = (s.col + 0.5) * 20;
     return `
-      <div class="f-marker-wrap" style="top: ${topPct}%; left: ${leftPct}%;">
-        <span class="f-marker">${circledNums[idx]}</span>
-        <span class="f-assigned-tag">${assignedChar ? assignedChar.name.slice(0, 3) : ""}</span>
-      </div>
-    `;
+    <div class="f-marker-wrap" style="top: ${topPct}%; left: ${leftPct}%;">
+      <span class="f-marker">${circledNums[idx]}</span>
+      <span class="f-assigned-tag">${assignedName.slice(0, 3)}</span>
+    </div>
+  `;
   }).join("");
 
   const gridHtml = `<div class="formation-grid-5x5" title="上側が敵陣（前衛）">${cellsHtml}${markersHtml}</div>`;
@@ -452,8 +500,8 @@ function renderFormationPreview() {
             <td>
               <select class="formation-assign-select" data-pos-idx="${idx}">
                 ${partyConfig.map((p, pIdx) => {
-      const ch = CHARACTERS.find(c => c.id === p.charId);
-      return `<option value="${pIdx}" ${pIdx === idx ? "selected" : ""}>枠${pIdx + 1}: ${ch ? ch.name : ""}</option>`;
+      const dispName = getSlotDisplayName(p);
+      return `<option value="${pIdx}" ${pIdx === idx ? "selected" : ""}>枠${pIdx + 1}: ${dispName}</option>`;
     }).join("")}
               </select>
             </td>
@@ -470,7 +518,7 @@ function renderFormationPreview() {
             <td><span class="${getStatClass(stats.baseSpeed, stats.rawStats.spd)}">${stats.baseSpeed}</span></td>
             <td title="基礎${Math.round(stats.baseBlockRate * 100)}%${stats.formationShieldBonus ? ` × 陣形(1+${Math.round(stats.formationShieldBonus * 100)}%)` : ""}"><span class="${guardClass}">${guardText}</span></td>
             <td><span class="${stats.pDef > 50 ? "def-ok" : "def-warn"}">${stats.pDef}</span></td>
-            <td><span class="${stats.mDef > 50 ? "def-ok" : "def-warn"}">${stats.mDef}</span></td>
+            <td><span class="${stats.mDef > 50 ? "stat-mdef" : "def-warn"}">${stats.mDef}</span></td>
             <td title="素早さ${stats.baseSpeed} - 重量${stats.equipWeight}${stats.formationSpeedBonus ? ` + 陣形${stats.formationSpeedBonus}` : ""}"><span class="stat-speed">${stats.effectiveSpeed}</span></td>
             <td title="陣形基本値: ${baseAggroPct}%"><span class="${aggroClass}">${effAggroPct}%</span></td>
             <td>${s.effectText}</td>
@@ -675,7 +723,7 @@ function calcMemberStats(slot, slotIndex) {
 
   return {
     id: char.id,
-    name: char.name,
+    name: getSlotDisplayName(slot),
     class: char.class,
     female: Boolean(char.female),
     slotIndex,
@@ -793,7 +841,7 @@ function validateParty() {
     // 防御力50以下は警告として扱う（開始ブロックはしない）
     const stats = calcMemberStats(slot, idx);
     if (stats.pDef <= 50 || stats.mDef <= 50) {
-      warnings.push(`${char.name}の物理防御(${stats.pDef})または術法防御(${stats.mDef})が50以下です（目安未達）。`);
+      warnings.push(`${getSlotDisplayName(slot)}の物理防御(${stats.pDef})または術法防御(${stats.mDef})が50以下です（目安未達）。`);
     }
 
     const checkEquipIds = [
@@ -953,19 +1001,54 @@ function renderBattleView() {
     };
     const appearedHeroes = SEVEN_HEROES_DATA.filter(h => engine.appearedHeroIds?.has(h.id));
     const radiusPct = 36;
-    railLayer.innerHTML = appearedHeroes.map((h, i) => {
+
+    // すでに描画済みの駅IDを管理（リセット時のみクリア）
+    const existingNodes = new Map(
+      Array.from(railLayer.querySelectorAll(".rail-hero-node")).map(el => [el.dataset.heroId, el])
+    );
+
+    // 戦闘開始時などで出現済みリストが空になった場合はDOMをクリア
+    if (appearedHeroes.length === 0 && existingNodes.size > 0) {
+      railLayer.innerHTML = "";
+      existingNodes.clear();
+    }
+
+    appearedHeroes.forEach((h, i) => {
       const deg = YAMANOTE_ANGLES[h.name] ?? (90 + (360 * i) / appearedHeroes.length);
       const angle = (deg * Math.PI) / 180;
-      const left = 50 + radiusPct * Math.cos(angle);
-      const top = 50 + radiusPct * Math.sin(angle);
+      const baseLeft = 50 + radiusPct * Math.cos(angle);
+      const baseTop = 50 + radiusPct * Math.sin(angle);
       const isActing = currentActiveActor?.side === "ENEMY" && currentActiveActor?.id === h.id;
       const isEnlarged = isActing && (currentActiveActor?.phase === "DECLARE" || currentActiveActor?.phase === "RESOLVE");
-      return `
-     <div class="rail-hero-node ${isActing ? "active" : ""} ${isEnlarged ? "is-enlarged" : ""}" style="left: ${left}%; top: ${top}%;">
-       ${h.name}
-     </div>
-   `;
-    }).join("");
+
+      let node = existingNodes.get(h.id);
+      if (!node) {
+        // 初出現時は必ず元の駅位置（1倍）でDOMに追加し、次フレームで中央3倍へアニメーションさせる
+        node = document.createElement("div");
+        node.className = "rail-hero-node";
+        node.dataset.heroId = h.id;
+        node.textContent = h.name;
+        node.style.left = `${baseLeft}%`;
+        node.style.top = `${baseTop}%`;
+        railLayer.appendChild(node);
+
+        if (isEnlarged) {
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              node.classList.add("active", "is-enlarged");
+              node.style.left = "50%";
+              node.style.top = "50%";
+            });
+          });
+          return;
+        }
+      }
+
+      node.classList.toggle("active", isActing);
+      node.classList.toggle("is-enlarged", isEnlarged);
+      node.style.left = isEnlarged ? "50%" : `${baseLeft}%`;
+      node.style.top = isEnlarged ? "50%" : `${baseTop}%`;
+    });
   }
 
   const railArena = document.getElementById("rail-arena");
@@ -1174,7 +1257,7 @@ function renderBattleView() {
     return `
       <div class="b-card battle-member-card ${hitClass} ${evadeClass} ${m.isDead ? "dead" : ""} ${isActing ? "is-acting" : ""}">
         ${popupHtml}
-        <strong class="b-card-name">${m.name}</strong>
+        <strong class="b-card-name ${hpColorClass}">${m.name}</strong>
         <span class="stat-line">LP <b>${m.lp}</b></span>
         <span class="stat-line ${hpColorClass}">HP <b>${m.hp}</b>/${m.maxHp}</span>
         <span class="stat-line">BP <b>${m.bp}</b>/${m.maxBp}</span>
@@ -1205,12 +1288,23 @@ function renderBattleView() {
     });
   };
 
+  promptEl.classList.remove("is-victory");
+
   if (engine.status !== "ONGOING") {
     if (engine.status === "WIN" && !defeatSequenceDone) {
       promptEl.textContent = "……";
       if (descBar) descBar.textContent = "";
     } else {
-      promptEl.textContent = engine.status === "WIN" ? "🎉 勝利！お疲れ様でした！" : "💀 敗北…";
+      if (engine.status === "WIN") {
+        const now = new Date();
+        const dateStr = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日`;
+        const emperorMember = engine.party.find(m => m.class === "皇帝");
+        const emperorName = emperorMember ? emperorMember.name : customEmperorName;
+        promptEl.classList.add("is-victory");
+        promptEl.innerHTML = `${dateStr}<br>皇帝<br>${emperorName}<br>七英雄との戦いに<br>ピリオドを打つ！`;
+      } else {
+        promptEl.textContent = "💀 敗北…";
+      }
       if (descBar) descBar.textContent = "戦闘終了";
       const retryBtn = document.createElement("button");
       retryBtn.className = "primary-btn";
@@ -1428,7 +1522,7 @@ function renderBattleView() {
   // ログ描画（勝利時は消滅演出完了後に勝利ログを表示）
   const logBox = document.getElementById("battle-log");
   const visibleLogs = (engine.status === "WIN" && !defeatSequenceDone)
-    ? engine.logs.filter(l => !/(撃破|勝利|討伐|倒した)/.test(l))
+    ? engine.logs.filter(l => !/(撃破|勝利|討伐|倒した|ピリオド)/.test(l))
     : engine.logs;
 
   logBox.innerHTML = visibleLogs.map(l => {
@@ -1446,7 +1540,7 @@ function openBattleFormationModal() {
   if (!modal || !container) return;
 
   const isActive = engine.isFormationActive();
-  titleEl.textContent = `現在の陣形：${engine.formation.name}${isActive ? "" : "（※戦闘不能・石化により陣形効果無効）"}`;
+  titleEl.innerHTML = `現在の陣形：${engine.formation.name}${isActive ? "" : ` <span class="stat-down">（※戦闘不能・石化により陣形効果無効）</span>`}`;
 
   const circledNums = ["①", "②", "③", "④", "⑤"];
   let cellsHtml = "";
@@ -1486,13 +1580,14 @@ function openBattleFormationModal() {
         ${engine.formation.slots.map((s, idx) => {
     const m = engine.party[idx];
     const stateText = !m ? "-" : (m.lp <= 0 ? "死亡" : (m.isDead ? "戦闘不能" : "生存"));
+    const stateClass = (!m || m.isDead || m.lp <= 0) ? "stat-down" : "def-ok";
     return `
             <tr>
               <td><span class="f-marker" style="display:inline-flex;width:20px;height:20px;font-size:0.75rem;">${circledNums[idx]}</span></td>
               <td>${m ? m.name : "-"}</td>
-              <td>${stateText}</td>
-              <td>${isActive ? `${Math.round(s.aggro * 100)}%` : "均等"}</td>
-              <td>${isActive ? (s.effectText || "なし") : "無効"}</td>
+              <td><span class="${stateClass}">${stateText}</span></td>
+              <td>${isActive ? `${Math.round(s.aggro * 100)}%` : `<span class="def-warn">均等</span>`}</td>
+              <td>${isActive ? (s.effectText || "なし") : `<span class="stat-down">無効</span>`}</td>
             </tr>
           `;
   }).join("")}
@@ -1539,6 +1634,21 @@ if (allowAllEquipsCheckbox) {
 
 if (unlockAllSkillsCheckbox) {
   unlockAllSkillsCheckbox.addEventListener("change", renderPartySetup);
+}
+
+if (emperorNameInput) {
+  emperorNameInput.addEventListener("input", (e) => {
+    customEmperorName = e.target.value;
+    renderFormationPreview();
+  });
+  emperorNameInput.addEventListener("change", (e) => {
+    const empSlot = partyConfig.find(s => CHARACTERS.find(c => c.id === s.charId)?.class === "皇帝");
+    const empChar = empSlot ? CHARACTERS.find(c => c.id === empSlot.charId) : null;
+    const trimmed = e.target.value.trim();
+    customEmperorName = trimmed || getDefaultEmperorName(empChar) || "てつお";
+    e.target.value = customEmperorName;
+    renderFormationPreview();
+  });
 }
 
 applyWeaponPreset(weaponTypeSelect.value);
