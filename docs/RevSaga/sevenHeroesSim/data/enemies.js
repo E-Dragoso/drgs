@@ -63,8 +63,9 @@ export const SEVEN_HEROES_DATA = [
     ]
   },
   {
-    id: "shinagawa", name: "品川", speed: 15, appearTurn: 7, fixedSkill: "アストラルゲート",
+    id: "shinagawa", name: "品川", speed: 15, appearTurn: 7, fixedSkills: ["アビスゲート", "アストラルゲート"],
     actions: [
+      { name: "アビスゲート", weight: 0, attr: "無", aoe: false, defType: "magical", attackPower: 0, isPhys: false, isAbyssGate: true },
       { name: "アストラルゲート", weight: 1, attr: "冥", aoe: false, defType: "magical", attackPower: 0, isPhys: false, status: "confuse", addInvisible: true },
       { name: "サイコバインド", weight: 6, attr: "天", aoe: false, rangeType: "circle", defType: "magical", attackPower: 3320, varianceMin: 0.90, varianceMax: 1.10, isPhys: false, status: "paralyze" }
     ]

@@ -153,7 +153,7 @@ export const WEAPON_SKILLS = {
     { id: "nihonuchi", name: "二本撃ち", bp: 5, power: 10, rnd: 5, count: 2, range: "遠" },
     { id: "beast_slayer", name: "ビーストスレイヤー", bp: 8, power: 22, rnd: 5, count: 1, range: "遠", critTarget: "beast" },
     { id: "rakuhouha", name: "落鳳破", bp: 12, power: 25, rnd: 5, count: 1, attr: "風", range: "遠", critTarget: "floating" },
-    { id: "shunsoku", name: "瞬速の矢", bp: 10, power: 23, rnd: 5, count: 1, attr: "風", range: "遠", nextFirst: true, playable: true },
+    { id: "shunsoku", name: "瞬速の矢", bp: 10, power: 23, rnd: 5, count: 1, attr: "風", range: "遠", nextFirst: true, playable: true, allowSecondWeapon: true },
     { id: "arrow_rain", name: "アローレイン", bp: 14, power: 16, rnd: 20, count: 1, range: "遠", area: "all" },
     { id: "kageya", name: "影矢", bp: 16, power: 27, rnd: 30, count: 1, attr: "冥", range: "遠", instantDeath: true, playable: true },
     { id: "barrage", name: "バラージシュート", bp: 26, power: 24, rnd: 10, count: 1, range: "遠", area: "all" },

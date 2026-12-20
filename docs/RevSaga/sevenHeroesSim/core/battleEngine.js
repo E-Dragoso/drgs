@@ -1,8 +1,7 @@
 import { ORIGINAL_BOSS_DATA, SEVEN_HEROES_DATA, SEVEN_HEROES_CHAIN_ACTIONS } from "../data/enemies.js";
-import { generateTurnTimeline } from "./timeline.js";
+import { generateTurnTimeline, getWeightedRandomOffset } from "./timeline.js";
 import { calculateWeaponDamage, calculateSpellDamage } from "./damageCalc.js";
 import { EVASIONS } from "../data/skills.js";
-import { ARMORS } from "../data/items.js";
 
 export class BattleEngine {
   constructor(partyMembers, formation) {
@@ -26,6 +25,8 @@ export class BattleEngine {
     this.pendingEnemyAction = null;
     this.soulStealEvadedOnce = false;
     this.sevenChainTriggered = false;
+    this.isAbyssGateOpened = false;
+    this.pendingBarrierChange = false;
     this.status = "ONGOING"; // "ONGOING" | "WIN" | "LOSE"
     this.initialEquippedEvasions = new Set(
       partyMembers.flatMap(m => m.evasions || [])
@@ -73,6 +74,67 @@ export class BattleEngine {
     this.nextTimeline = this.buildTurnTimeline(this.turn + 1);
   }
 
+  insertActorIntoFirstGroup(timeline, entry) {
+    entry.priorityType = "FIRST";
+    entry.priorityRank = 1;
+    if (entry.finalSpeed == null) {
+      entry.finalSpeed = (entry.baseSpeed ?? 0) + getWeightedRandomOffset();
+    }
+    if (entry.tieBreaker == null) {
+      entry.tieBreaker = Math.random();
+    }
+
+    let insertIdx = 0;
+    while (insertIdx < timeline.length) {
+      const other = timeline[insertIdx];
+      if (other.priorityType !== "FIRST") break;
+
+      // 7連携（連続ステップ）の途中に割り込まないよう、先頭ステップのみで比較
+      if (other.chainStepIndex != null && other.chainStepIndex > 0) {
+        insertIdx++;
+        continue;
+      }
+
+      const otherSpeed = other.finalSpeed ?? other.baseSpeed ?? 0;
+      const otherTie = other.tieBreaker ?? 0;
+      const isFaster =
+        entry.finalSpeed !== otherSpeed
+          ? entry.finalSpeed > otherSpeed
+          : entry.tieBreaker > otherTie;
+
+      if (isFaster) break;
+      insertIdx++;
+    }
+
+    timeline.splice(insertIdx, 0, entry);
+  }
+
+  moveMemberToNextTimelineFront(member) {
+    if (!member) return;
+    member.nextFirst = true;
+
+    const idx = this.nextTimeline.findIndex(
+      a => a.side === "ALLY" && a.id === member.id
+    );
+    if (idx === -1) return;
+
+    const [entry] = this.nextTimeline.splice(idx, 1);
+    const effectiveSpeed = this.getEffectiveSpeed(member);
+    entry.baseSpeed = effectiveSpeed;
+    entry.finalSpeed = effectiveSpeed + getWeightedRandomOffset();
+    entry.tieBreaker = Math.random();
+
+    this.insertActorIntoFirstGroup(this.nextTimeline, entry);
+  }
+
+  promoteFirstEnemyToTop(timeline) {
+    const idx = timeline.findIndex(a => a.side === "ENEMY");
+    if (idx === -1) return;
+
+    const [enemyEntry] = timeline.splice(idx, 1);
+    this.insertActorIntoFirstGroup(timeline, enemyEntry);
+  }
+
   onEnemyHpChanged() {
     if (this.enemyHp <= 0 || this.status !== "ONGOING") return;
     const nextTurn = this.turn + 1;
@@ -83,6 +145,80 @@ export class BattleEngine {
     if (shouldChain !== hasChainNow) {
       this.refreshNextTimeline();
     }
+  }
+
+  getSkillWeaponParams(member, skill) {
+    const isSecondWeapon = skill.weaponSlot === 2;
+    return {
+      isSecondWeapon,
+      weaponSlot: isSecondWeapon ? 2 : 1,
+      weaponType: skill.skillWeaponType || (isSecondWeapon ? member.weapon2Type : member.weaponType),
+      weaponAtk: isSecondWeapon ? (member.weapon2Atk || 0) : member.weaponAtk,
+      skillLevel: isSecondWeapon ? (member.weapon2SkillLevel || 10) : member.skillLevel
+    };
+  }
+
+  applyDamageToEnemy(member, dmg, { isWeak = false, isCritical = false, isOverdrive = false, gainOd = true } = {}) {
+    this.enemyHp = Math.max(0, this.enemyHp - dmg);
+    if (dmg > 0) {
+      this.recentEnemyHit = {
+        damage: dmg,
+        isWeak,
+        isCritical,
+        ...(isOverdrive ? { isOverdrive: true } : {})
+      };
+      this.onEnemyHpChanged();
+    }
+    if (gainOd && isWeak && member) {
+      const gain = member.abilities.includes("od_gauge_up") ? 15 : 10;
+      this.odGauge = Math.min(100, this.odGauge + gain);
+    }
+  }
+
+  clearInvisibility(member) {
+    if (member?.isInvisible) {
+      member.isInvisible = false;
+      this.log(`👤 ${member.name}の透明状態が解除された！`);
+    }
+  }
+
+  rollShieldBlock(target) {
+    const canUseShield = target.shieldBlockRate > 0 && !target.usedTwoHandedAttack;
+    if (!canUseShield) {
+      return { isGarderBlocked: false, isShieldActivated: false };
+    }
+
+    const slot = this.formation?.slots?.[target.slotIndex];
+    const shieldBonus = (this.isFormationActive() && slot?.shieldBonus) ? slot.shieldBonus : 0;
+    const effectiveBlockRate = target.shieldBlockRate * (1 + shieldBonus);
+    if (Math.random() < effectiveBlockRate) {
+      if (target.shieldIsGarder) {
+        this.recentDefenses.push({ memberId: target.id, type: "garder", icon: "🛡️" });
+        return { isGarderBlocked: true, isShieldActivated: false };
+      }
+      return { isGarderBlocked: false, isShieldActivated: true };
+    }
+    return { isGarderBlocked: false, isShieldActivated: false };
+  }
+
+  applySingleHitToMember(target, hitDmg, surviveThreshold) {
+    if (target.isDead) {
+      return { survived: false, knockedOutMsg: "" };
+    }
+
+    const prevHp = target.hp;
+    target.hp = Math.max(0, prevHp - hitDmg);
+    if (target.hp === 0) {
+      if (target.abilities.includes("survive") && prevHp >= surviveThreshold) {
+        target.hp = 1;
+        return { survived: true, knockedOutMsg: "" };
+      }
+      return {
+        survived: false,
+        knockedOutMsg: this.knockOutMember(target, "", 1, true)
+      };
+    }
+    return { survived: false, knockedOutMsg: "" };
   }
 
   canAct(member) {
@@ -96,6 +232,32 @@ export class BattleEngine {
       !member.isMarionette &&
       !member.isIncapacitated
     );
+  }
+
+  canEvade(member) {
+    return Boolean(
+      member &&
+      !member.isDead &&
+      !member.isPetrified &&
+      !member.isParalyzed &&
+      !member.isCharmed &&
+      !member.isConfused &&
+      !member.isIncapacitated
+    );
+  }
+
+  tickStatModifier(member, key, label) {
+    if (!member[key] || member[key].value === 0) return;
+    if (member[key].skipDecay) {
+      member[key].skipDecay = false;
+      return;
+    }
+    member[key].turns--;
+    if (member[key].turns <= 0) {
+      const wasBuff = member[key].value > 0;
+      member[key] = { value: 0, turns: 0, skipDecay: false };
+      this.log(`⌛ ${member.name}の${label}${wasBuff ? "上昇" : "低下"}効果が切れた。`);
+    }
   }
 
   hasStatusImmunity(member, statusType) {
@@ -144,6 +306,21 @@ export class BattleEngine {
         // 着弾エフェクト・ダメージログを見せるため一度制御を返す
         // （残行動がない場合の endTurn() は、RESOLVE ウェイト明けの次ステップで実行する）
         return { ...actor, phase: "RESOLVE" };
+      }
+
+      // 8ターン目開幕のバリアチェンジ演出＆ウェイトステップ
+      if (this.pendingBarrierChange) {
+        this.pendingBarrierChange = false;
+        const logText = "七英雄の弱点が切り替わった！";
+        this.lastEnemyActionLog = logText;
+        this.log(logText);
+        return {
+          uid: "8_barrier_change",
+          id: "shinagawa",
+          name: "七英雄",
+          side: "ENEMY",
+          phase: "BARRIER_CHANGE"
+        };
       }
 
       const nextActor = this.currentTimeline.find(a => !a.done);
@@ -242,22 +419,19 @@ export class BattleEngine {
       }
     } else if (command.type === "SKILL") {
       const skill = command.skill;
-      const isSecondWeapon = skill.weaponSlot === 2;
-      const effectiveWeaponType = skill.skillWeaponType || (isSecondWeapon ? member.weapon2Type : member.weaponType);
-      const effectiveWeaponAtk = isSecondWeapon ? (member.weapon2Atk || 0) : member.weaponAtk;
-      const effectiveSkillLevel = isSecondWeapon ? (member.weapon2SkillLevel || 10) : member.skillLevel;
+      const wp = this.getSkillWeaponParams(member, skill);
 
       member.bp = Math.max(0, member.bp - skill.bp);
-      member.usedTwoHandedAttack = TWO_HANDED_WEAPONS.includes(effectiveWeaponType);
+      member.usedTwoHandedAttack = TWO_HANDED_WEAPONS.includes(wp.weaponType);
       this.lastPlayerActionLog = `${member.name}の「${skill.name}」！`;
 
       // 破損判定用ヘルパー
       const handleWeaponBreak = () => {
         if (!skill.breaksWeapon) return;
-        if (isSecondWeapon && !member.weapon2Broken) {
+        if (wp.isSecondWeapon && !member.weapon2Broken) {
           member.weapon2Broken = true;
           this.log(`💥 ${member.name}の${member.weapon2Name}は砕け散った！`);
-        } else if (!isSecondWeapon && !member.weapon1Broken) {
+        } else if (!wp.isSecondWeapon && !member.weapon1Broken) {
           member.weapon1Broken = true;
           this.log(`💥 ${member.name}の${member.weaponName}は砕け散った！`);
         }
@@ -267,10 +441,10 @@ export class BattleEngine {
         member.usedTwoHandedAttack = false;
         member.counterStance = {
           skill,
-          weaponSlot: isSecondWeapon ? 2 : 1,
-          weaponType: effectiveWeaponType,
-          weaponAtk: effectiveWeaponAtk,
-          skillLevel: effectiveSkillLevel
+          weaponSlot: wp.weaponSlot,
+          weaponType: wp.weaponType,
+          weaponAtk: wp.weaponAtk,
+          skillLevel: wp.skillLevel
         };
         this.log(`🛡️ ${member.name}は「${skill.name}」の構えをとった！`);
         actor.done = true;
@@ -295,17 +469,17 @@ export class BattleEngine {
         return;
       }
 
-      const isWeak = this.getWeaknesses().includes(effectiveWeaponType) || this.getWeaknesses().includes(skill.attr);
+      const isWeak = this.getWeaknesses().includes(wp.weaponType) || this.getWeaknesses().includes(skill.attr);
       const isCritical = member.abilities.includes("critical") && Math.random() < 0.2;
       const dmg = calculateWeaponDamage({
-        weaponType: effectiveWeaponType,
+        weaponType: wp.weaponType,
         strength: this.getEffectiveStr(member),
         dexterity: member.dex,
         speed: this.getEffectiveSpeed(member),
-        weaponVal: effectiveWeaponAtk,
+        weaponVal: wp.weaponAtk,
         power: skill.power,
         count: skill.count || 1,
-        level: effectiveSkillLevel,
+        level: wp.skillLevel,
         rnd: skill.rnd ?? 5,
         rndMin: skill.rndMin ?? null,
         enemyDef: this.enemyDef,
@@ -319,17 +493,10 @@ export class BattleEngine {
         skillAttr: skill.attr
       });
       const tags = [isCritical ? "Critical!" : "", isWeak ? "Weak!" : ""].filter(Boolean).join("・");
-      this.enemyHp = Math.max(0, this.enemyHp - dmg);
-      if (dmg > 0) {
-        this.recentEnemyHit = { damage: dmg, isWeak, isCritical };
-        this.onEnemyHpChanged();
-      }
+      this.applyDamageToEnemy(member, dmg, { isWeak, isCritical });
       if (skill.defDown) this.enemyDef = Math.max(0, this.enemyDef - 5);
-      if (skill.nextFirst) member.nextFirst = true;
-
-      if (isWeak) {
-        const gain = member.abilities.includes("od_gauge_up") ? 15 : 10;
-        this.odGauge = Math.min(100, this.odGauge + gain);
+      if (skill.nextFirst) {
+        this.moveMemberToNextTimelineFront(member);
       }
 
       if (skill.drainHp) {
@@ -342,10 +509,7 @@ export class BattleEngine {
         this.log(`${member.name}の「${skill.name}」！ ${dmg.toLocaleString()}ダメージ！${tags ? `（${tags}）` : ""}`);
       }
       this.updateLeyline(skill.attr, false);
-      if (member.isInvisible) {
-        member.isInvisible = false;
-        this.log(`👤 ${member.name}の透明状態が解除された！`);
-      }
+      this.clearInvisibility(member);
       handleWeaponBreak();
     } else if (command.type === "SPELL") {
       const spell = command.spell;
@@ -440,16 +604,7 @@ export class BattleEngine {
           spellAttr: spellAttrs.join("・")
         });
         const tags = [isCritical ? "Critical!" : "", isWeak ? "Weak!" : ""].filter(Boolean).join("・");
-        this.enemyHp = Math.max(0, this.enemyHp - dmg);
-        if (dmg > 0) {
-          this.recentEnemyHit = { damage: dmg, isWeak, isCritical };
-          this.onEnemyHpChanged();
-        }
-
-        if (isWeak) {
-          const gain = member.abilities.includes("od_gauge_up") ? 15 : 10;
-          this.odGauge = Math.min(100, this.odGauge + gain);
-        }
+        this.applyDamageToEnemy(member, dmg, { isWeak, isCritical });
 
         if (spell.clearLeyline) {
           this.leyline = "none";
@@ -465,10 +620,7 @@ export class BattleEngine {
           this.log(`${member.name}の「${spell.name}」！ ${dmg.toLocaleString()}ダメージ！${tags ? `（${tags}）` : ""}`);
           spellAttrs.forEach(a => this.updateLeyline(a, false));
         }
-        if (member.isInvisible) {
-          member.isInvisible = false;
-          this.log(`👤 ${member.name}の透明状態が解除された！`);
-        }
+        this.clearInvisibility(member);
       }
     } else if (command.type === "OVERDRIVE") {
       const availableAllies = this.getAvailableOverdriveAllies();
@@ -494,24 +646,21 @@ export class BattleEngine {
           const skill = [...candidateSkills].sort(
             (a, b) => (b.power * (b.count || 1)) - (a.power * (a.count || 1))
           )[0];
-          const isSecond = skill.weaponSlot === 2;
-          const effectiveWeaponType = skill.skillWeaponType || (isSecond ? pMem.weapon2Type : pMem.weaponType);
-          const effectiveWeaponAtk = isSecond ? (pMem.weapon2Atk || 0) : pMem.weaponAtk;
-          const effectiveSkillLevel = isSecond ? (pMem.weapon2SkillLevel || 10) : pMem.skillLevel;
+          const wp = this.getSkillWeaponParams(pMem, skill);
 
-          pMem.usedTwoHandedAttack = TWO_HANDED_WEAPONS.includes(effectiveWeaponType);
-          const isWeak = this.getWeaknesses().includes(effectiveWeaponType) || this.getWeaknesses().includes(skill.attr);
+          pMem.usedTwoHandedAttack = TWO_HANDED_WEAPONS.includes(wp.weaponType);
+          const isWeak = this.getWeaknesses().includes(wp.weaponType) || this.getWeaknesses().includes(skill.attr);
           const isCritical = pMem.abilities.includes("critical") && Math.random() < 0.2;
 
           const dmg = calculateWeaponDamage({
-            weaponType: effectiveWeaponType,
+            weaponType: wp.weaponType,
             strength: this.getEffectiveStr(pMem),
             dexterity: pMem.dex,
             speed: this.getEffectiveSpeed(pMem),
-            weaponVal: effectiveWeaponAtk,
+            weaponVal: wp.weaponAtk,
             power: skill.power,
             count: skill.count || 1,
-            level: effectiveSkillLevel,
+            level: wp.skillLevel,
             rnd: skill.rnd ?? 5,
             rndMin: skill.rndMin ?? null,
             enemyDef: this.enemyDef,
@@ -527,7 +676,9 @@ export class BattleEngine {
           });
 
           if (skill.defDown) this.enemyDef = Math.max(0, this.enemyDef - 5);
-          if (skill.nextFirst) pMem.nextFirst = true;
+          if (skill.nextFirst) {
+            this.moveMemberToNextTimelineFront(pMem);
+          }
 
           totalDmg += dmg;
           usedSkillLogs.push(`${pMem.name}(${skill.name})`);
@@ -589,17 +740,10 @@ export class BattleEngine {
 
         pActor.done = true;
         pMem.actedThisTurn = true;
-        if (pMem.isInvisible) {
-          pMem.isInvisible = false;
-          this.log(`👤 ${pMem.name}の透明状態が解除された！`);
-        }
+        this.clearInvisibility(pMem);
       }
 
-      this.enemyHp = Math.max(0, this.enemyHp - totalDmg);
-      if (totalDmg > 0) {
-        this.recentEnemyHit = { damage: totalDmg, isWeak: false, isCritical: false, isOverdrive: true };
-        this.onEnemyHpChanged();
-      }
+      this.applyDamageToEnemy(null, totalDmg, { isOverdrive: true, gainOd: false });
       this.odGauge = 0;
       this.odUsedCount++;
       this.lastPlayerActionLog = `⚡ ${participants.length}連携発動（${usedSkillLogs.join(" → ")}）！`;
@@ -651,6 +795,10 @@ export class BattleEngine {
   }
 
   resolveEnemyAction(heroData, action) {
+    if (action.isAbyssGate) {
+      this.isAbyssGateOpened = true;
+      return;
+    }
     if (action.dispel) {
       this.dispelAllBuffs();
       this.updateLeyline(action.attr, true);
@@ -780,24 +928,21 @@ export class BattleEngine {
 
       if (chosen.kind === "SKILL") {
         const skill = chosen.data;
-        const isSecondWeapon = skill.weaponSlot === 2;
-        const effectiveWeaponType = skill.skillWeaponType || (isSecondWeapon ? attacker.weapon2Type : attacker.weaponType);
-        const effectiveWeaponAtk = isSecondWeapon ? (attacker.weapon2Atk || 0) : attacker.weaponAtk;
-        const effectiveSkillLevel = isSecondWeapon ? (attacker.weapon2SkillLevel || 10) : attacker.skillLevel;
+        const wp = this.getSkillWeaponParams(attacker, skill);
 
-        attacker.usedTwoHandedAttack = TWO_HANDED_WEAPONS.includes(effectiveWeaponType);
+        attacker.usedTwoHandedAttack = TWO_HANDED_WEAPONS.includes(wp.weaponType);
         isPhys = true;
         attr = skill.attr;
         hits = skill.count || 1;
         calcHitDamage = (isShieldActivated = false) => calculateWeaponDamage({
-          weaponType: effectiveWeaponType,
+          weaponType: wp.weaponType,
           strength: this.getEffectiveStr(attacker),
           dexterity: attacker.dex,
           speed: this.getEffectiveSpeed(attacker),
-          weaponVal: effectiveWeaponAtk,
+          weaponVal: wp.weaponAtk,
           power: skill.power,
           count: 1, // 1ヒットずつ個別計算するため 1 固定
-          level: effectiveSkillLevel,
+          level: wp.skillLevel,
           rnd: skill.rnd ?? 5,
           rndMin: skill.rndMin ?? null,
           enemyDef: getTargetAllyDef(target.pDef, isShieldActivated),
@@ -867,10 +1012,7 @@ export class BattleEngine {
       target,
       drainHp
     });
-    if (attacker.isInvisible) {
-      attacker.isInvisible = false;
-      this.log(`👤 ${attacker.name}の透明状態が解除された！`);
-    }
+    this.clearInvisibility(attacker);
   }
 
   // 陣形による補正
@@ -910,14 +1052,12 @@ export class BattleEngine {
     }
 
     // 0. 見切り回避判定
-    const canEvade = !target.isDead && !target.isPetrified && !target.isParalyzed && !target.isCharmed && !target.isConfused && !target.isIncapacitated;
-    if (canEvade && Array.isArray(target.evasions) && target.evasions.includes(actionName)) {
+    if (this.canEvade(target) && Array.isArray(target.evasions) && target.evasions.includes(actionName)) {
       this.recentDefenses.push({ memberId: target.id, type: "evade", icon: "👁️" });
       return;
     }
 
     const slot = this.formation.slots[target.slotIndex];
-    const canUseShield = target.shieldBlockRate > 0 && !target.usedTwoHandedAttack;
 
     // 1. オートパリイ判定（物理攻撃時・40%・カウンター待機中は発動しない）
     if (isPhys && !target.counterStance && target.abilities.includes("auto_parry") && target.hasSword && Math.random() < 0.4) {
@@ -930,18 +1070,12 @@ export class BattleEngine {
     let shieldNote = "";
     let isGarderBlocked = false;
     let isShieldActivated = false;
-    if (isPhys && canUseShield) {
-      const shieldBonus = (this.isFormationActive() && slot?.shieldBonus) ? slot.shieldBonus : 0;
-      const effectiveBlockRate = target.shieldBlockRate * (1 + shieldBonus);
-      if (Math.random() < effectiveBlockRate) {
-        if (target.shieldIsGarder) {
-          isGarderBlocked = true;
-          this.recentDefenses.push({ memberId: target.id, type: "garder", icon: "🛡️" });
-          shieldNote = `🛡️ ${target.name}はガーダーで防いだ！`;
-        } else {
-          isShieldActivated = true;
-          shieldNote = `（盾発動：防御+${target.shieldDefBonus}）`;
-        }
+    if (isPhys) {
+      ({ isGarderBlocked, isShieldActivated } = this.rollShieldBlock(target));
+      if (isGarderBlocked) {
+        shieldNote = `🛡️ ${target.name}はガーダーで防いだ！`;
+      } else if (isShieldActivated) {
+        shieldNote = `（盾発動：防御+${target.shieldDefBonus}）`;
       }
     }
 
@@ -976,21 +1110,9 @@ export class BattleEngine {
         if (hitDmg <= 0) continue;
 
         totalDmg += hitDmg;
-
-        if (!target.isDead) {
-          const prevHp = target.hp;
-          target.hp = Math.max(0, prevHp - hitDmg);
-
-          if (target.hp === 0) {
-            if (target.abilities.includes("survive") && prevHp >= surviveThreshold) {
-              target.hp = 1;
-              survived = true;
-            } else {
-              survived = false;
-              knockedOutMsg = this.knockOutMember(target, "", 1, true);
-            }
-          }
-        }
+        const res = this.applySingleHitToMember(target, hitDmg, surviveThreshold);
+        survived = res.survived;
+        if (res.knockedOutMsg) knockedOutMsg = res.knockedOutMsg;
       }
 
       if (cutCount > 0) {
@@ -1301,8 +1423,7 @@ export class BattleEngine {
     }
 
     // 1. 見切り回避判定
-    const canEvade = !target.isDead && !target.isPetrified && !target.isParalyzed && !target.isCharmed && !target.isConfused && !target.isIncapacitated;
-    if (canEvade && Array.isArray(target.evasions) && target.evasions.includes(action.name)) {
+    if (this.canEvade(target) && Array.isArray(target.evasions) && target.evasions.includes(action.name)) {
       this.recentDefenses.push({ memberId: target.id, type: "evade", icon: "👁️" });
       return;
     }
@@ -1368,8 +1489,6 @@ export class BattleEngine {
     }
 
     const hits = action.hits || 1;
-    const slot = this.formation.slots[target.slotIndex];
-    const canUseShield = target.shieldBlockRate > 0 && !target.usedTwoHandedAttack;
 
     // 2.5. 構え技（カウンター状態）判定：行動可能・単体攻撃・盾ガード対象（物理攻撃）・連携外
     if (
@@ -1408,15 +1527,7 @@ export class BattleEngine {
             skillAttr: stance.skill.attr
           });
           const tags = [isCritical ? "Critical!" : "", isWeak ? "Weak!" : ""].filter(Boolean).join("・");
-          this.enemyHp = Math.max(0, this.enemyHp - counterDmg);
-          if (counterDmg > 0) {
-            this.recentEnemyHit = { damage: counterDmg, isWeak, isCritical };
-            this.onEnemyHpChanged();
-          }
-          if (isWeak) {
-            const gain = target.abilities.includes("od_gauge_up") ? 15 : 10;
-            this.odGauge = Math.min(100, this.odGauge + gain);
-          }
+          this.applyDamageToEnemy(target, counterDmg, { isWeak, isCritical });
           this.log(`🤺 ${target.name}の「${stance.skill.name}」が発動！ ${heroData.name}の「${action.name}」を無効化し ${counterDmg.toLocaleString()}ダメージの反撃！${tags ? `（${tags}）` : ""}`);
           this.updateLeyline(stance.skill.attr, false);
           this.checkVictory();
@@ -1440,18 +1551,12 @@ export class BattleEngine {
     let isGarderBlocked = false;
     let isShieldActivated = false;
 
-    if (!action.isEnemyChain && hasDamage && action.isPhys && canUseShield) {
-      const shieldBonus = (this.isFormationActive() && slot?.shieldBonus) ? slot.shieldBonus : 0;
-      const effectiveBlockRate = target.shieldBlockRate * (1 + shieldBonus);
-      if (Math.random() < effectiveBlockRate) {
-        if (target.shieldIsGarder) {
-          isGarderBlocked = true;
-          this.recentDefenses.push({ memberId: target.id, type: "garder", icon: "🛡️" });
-          shieldZeroNote = `🛡️ ${target.name}はガーダーで防いだ！`;
-        } else {
-          isShieldActivated = true;
-          shieldReduceNote = `（盾発動：防御+${target.shieldDefBonus}）`;
-        }
+    if (!action.isEnemyChain && hasDamage && action.isPhys) {
+      ({ isGarderBlocked, isShieldActivated } = this.rollShieldBlock(target));
+      if (isGarderBlocked) {
+        shieldZeroNote = `🛡️ ${target.name}はガーダーで防いだ！`;
+      } else if (isShieldActivated) {
+        shieldReduceNote = `（盾発動：防御+${target.shieldDefBonus}）`;
       }
     }
 
@@ -1485,21 +1590,9 @@ export class BattleEngine {
         if (hitDmg <= 0) continue;
 
         totalDmg += hitDmg;
-
-        if (!target.isDead) {
-          const prevHp = target.hp;
-          target.hp = Math.max(0, prevHp - hitDmg);
-
-          if (target.hp === 0) {
-            if (target.abilities.includes("survive") && prevHp >= surviveThreshold) {
-              target.hp = 1;
-              survived = true;
-            } else {
-              survived = false;
-              knockedOutMsg = this.knockOutMember(target, "", 1, true);
-            }
-          }
-        }
+        const res = this.applySingleHitToMember(target, hitDmg, surviveThreshold);
+        survived = res.survived;
+        if (res.knockedOutMsg) knockedOutMsg = res.knockedOutMsg;
       }
 
       if (cutCount > 0) {
@@ -1629,17 +1722,21 @@ export class BattleEngine {
   updateLeyline(attr, isEnemy) {
     if (!attr || attr === "無") return;
     if (attr.includes("冥")) {
-      if (this.leyline === "none") {
-        this.leyline = "weak";
-        this.leylineUpgradeChance = 0.2;
-        this.log("🌑 冥属性攻撃により地相「冥（弱）」が発生した！");
-      } else if (this.leyline === "weak") {
-        if (Math.random() < this.leylineUpgradeChance) {
-          this.leyline = "strong";
+      if (this.leyline === "none" || this.leyline === "weak") {
+        const chance = isEnemy ? 0.2 : this.leylineUpgradeChance;
+        if (Math.random() < chance) {
+          if (this.leyline === "none") {
+            this.leyline = "weak";
+            this.log("🌑 冥属性攻撃により地相「冥（弱）」が発生した！");
+          } else {
+            this.leyline = "strong";
+            this.log("🌑 冥属性攻撃により地相が「冥（強）」に変化した！");
+          }
+          // 一度発生/強化に成功した時点で確率を初期値に戻す
           this.leylineUpgradeChance = 0.2;
-          this.log("🌑 冥属性攻撃により地相が「冥（強）」に変化した！");
-        } else {
-          this.leylineUpgradeChance = Math.min(1.0, this.leylineUpgradeChance + 0.2);
+        } else if (!isEnemy) {
+          // 味方側が失敗した場合のみ成功率を20%上昇（最大100%）
+          this.leylineUpgradeChance = Math.min(1.0, Number((this.leylineUpgradeChance + 0.2).toFixed(2)));
         }
       }
     } else if (attr.includes("天") && this.leyline !== "none") {
@@ -1657,22 +1754,16 @@ export class BattleEngine {
 
   endTurn() {
     // 地相回復判定
-    if (this.leyline === "weak") {
+    if (this.leyline === "weak" || this.leyline === "strong") {
+      const isWeak = this.leyline === "weak";
+      const healAmount = isWeak ? ORIGINAL_BOSS_DATA.weakLeylineHeal : ORIGINAL_BOSS_DATA.strongLeylineHeal;
       const prevEnemyHp = this.enemyHp;
-      this.enemyHp = Math.min(this.enemyMaxHp, this.enemyHp + ORIGINAL_BOSS_DATA.weakLeylineHeal);
+      this.enemyHp = Math.min(this.enemyMaxHp, this.enemyHp + healAmount);
       if (this.enemyHp > prevEnemyHp) {
         this.recentEnemyHeal = this.enemyHp - prevEnemyHp;
         this.onEnemyHpChanged();
       }
-      this.log(`🌑 冥地相（弱）により七英雄のHPが${ORIGINAL_BOSS_DATA.weakLeylineHeal.toLocaleString()}回復！`);
-    } else if (this.leyline === "strong") {
-      const prevEnemyHp = this.enemyHp;
-      this.enemyHp = Math.min(this.enemyMaxHp, this.enemyHp + ORIGINAL_BOSS_DATA.strongLeylineHeal);
-      if (this.enemyHp > prevEnemyHp) {
-        this.recentEnemyHeal = this.enemyHp - prevEnemyHp;
-        this.onEnemyHpChanged();
-      }
-      this.log(`🌑 冥地相（強）により七英雄のHPが${ORIGINAL_BOSS_DATA.strongLeylineHeal.toLocaleString()}回復！`);
+      this.log(`🌑 冥地相（${isWeak ? "弱" : "強"}）により七英雄のHPが${healAmount.toLocaleString()}回復！`);
     }
     // 毒ダメージ＆麻痺経過処理
     for (const m of this.party) {
@@ -1701,31 +1792,8 @@ export class BattleEngine {
       }
       if (m.isDead || m.isPetrified) continue;
 
-      if (m.strMod && m.strMod.value !== 0) {
-        if (m.strMod.skipDecay) {
-          m.strMod.skipDecay = false;
-        } else {
-          m.strMod.turns--;
-          if (m.strMod.turns <= 0) {
-            const wasBuff = m.strMod.value > 0;
-            m.strMod = { value: 0, turns: 0, skipDecay: false };
-            this.log(`⌛ ${m.name}の腕力${wasBuff ? "上昇" : "低下"}効果が切れた。`);
-          }
-        }
-      }
-
-      if (m.spdMod && m.spdMod.value !== 0) {
-        if (m.spdMod.skipDecay) {
-          m.spdMod.skipDecay = false;
-        } else {
-          m.spdMod.turns--;
-          if (m.spdMod.turns <= 0) {
-            const wasBuff = m.spdMod.value > 0;
-            m.spdMod = { value: 0, turns: 0, skipDecay: false };
-            this.log(`⌛ ${m.name}の素早さ${wasBuff ? "上昇" : "低下"}効果が切れた。`);
-          }
-        }
-      }
+      this.tickStatModifier(m, "strMod", "腕力");
+      this.tickStatModifier(m, "spdMod", "素早さ");
     }
     for (const m of this.party) {
       if (m.magicShield) {
@@ -1749,6 +1817,10 @@ export class BattleEngine {
     this.turn++;
     this.log(`${this.turn}ターン目`);
     this.currentTimeline = this.nextTimeline;
+    if (this.turn === 8) {
+      this.promoteFirstEnemyToTop(this.currentTimeline);
+      this.pendingBarrierChange = true;
+    }
     for (const m of this.party) {
       m.nextFirst = false;
     }

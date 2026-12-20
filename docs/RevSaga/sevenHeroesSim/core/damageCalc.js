@@ -1,3 +1,46 @@
+function applyGiantOrAllStatsBonus(values, abilities) {
+  if (abilities.includes("giant_killer")) {
+    for (const key of Object.keys(values)) {
+      values[key] += 5;
+    }
+  } if (abilities.includes("all_stats_1")) {
+    for (const key of Object.keys(values)) {
+      values[key] += 1;
+    }
+  }
+}
+
+function getGeographyMultiplier(attr, leylineState, attrMatchesWholeValue = false) {
+  const hasDarkAttr = attrMatchesWholeValue
+    ? attr === "冥"
+    : attr?.includes("冥");
+  if (!hasDarkAttr) return 0;
+  if (leylineState === "weak") return 0.1;
+  if (leylineState === "strong") return 0.3;
+  return 0;
+}
+
+function getDamageMultiplier({ abilities, isFullHp, isWeak }) {
+  let damageMultiplier = 1.0;
+  if (abilities.includes("tech_mastery")) damageMultiplier += 0.1;
+  if (isFullHp && abilities.includes("fine_attack")) damageMultiplier += 0.2;
+  if (isWeak && abilities.includes("weak_hitter")) damageMultiplier += 0.2;
+  return damageMultiplier;
+}
+
+function getTypeMultiplier({ isWeak, isOverdrive, isCritical }) {
+  return (isOverdrive || isCritical) ? 2.0 : (isWeak ? 1.4 : 1.0);
+}
+
+function applyRandomDamage({ dmg, count, rnd, rndMin, statValue }) {
+  const baseMin = rndMin ?? -rnd;
+  const statRatio = Math.min(1, Math.max(0, statValue * 0.02));
+  const randomMin = baseMin + (rnd - baseMin) * statRatio;
+  const rolledPct = randomMin + Math.random() * (rnd - randomMin);
+  const finalDmg = Math.floor(dmg * (1 + rolledPct * 0.01)) * count;
+  return Math.max(0, finalDmg);
+}
+
 export function calculateWeaponDamage({
   weaponType = "大剣",
   strength,
@@ -36,15 +79,11 @@ export function calculateWeaponDamage({
     }
   }
 
-  if (abilities.includes("giant_killer")) {
-    strength += 5;
-    dexterity += 5;
-    speed += 5;
-  } else if (abilities.includes("all_stats_1")) {
-    strength += 1;
-    dexterity += 1;
-    speed += 1;
-  }
+  const weaponStats = { strength, dexterity, speed };
+  applyGiantOrAllStatsBonus(weaponStats, abilities);
+  strength = weaponStats.strength;
+  dexterity = weaponStats.dexterity;
+  speed = weaponStats.speed;
 
   // 体術の武器攻撃力相当値を算出
   if (weaponType === "体術") {
@@ -73,29 +112,14 @@ export function calculateWeaponDamage({
   const attack = (baseStat * weaponVal * (level + 3)) / 300;
   const baseDamage = (attack * power * 15) / (enemyDef + 15);
 
-  let geographyMultiplier = 0;
-  if (skillAttr === "冥") {
-    if (leylineState === "weak") geographyMultiplier = 0.1;
-    if (leylineState === "strong") geographyMultiplier = 0.3;
-  }
-
-  let damageMultiplier = 1.0;
-  if (abilities.includes("tech_mastery")) damageMultiplier += 0.1;
-  if (isFullHp && abilities.includes("fine_attack")) damageMultiplier += 0.2;
-  if (isWeak && abilities.includes("weak_hitter")) damageMultiplier += 0.2;
+  const geographyMultiplier = getGeographyMultiplier(skillAttr, leylineState, true);
+  const damageMultiplier = getDamageMultiplier({ abilities, isFullHp, isWeak });
 
   // 連携・クリティカルは2.0倍（連携時は弱点でも基本2.0倍のまま）、通常弱点は1.4倍
-  const typeMultiplier = (isOverdrive || isCritical) ? 2.0 : (isWeak ? 1.4 : 1.0);
+  const typeMultiplier = getTypeMultiplier({ isWeak, isOverdrive, isCritical });
   const envMultiplier = 1 + geographyMultiplier + formationAttackBonus;
   const dmg = Math.floor(baseDamage * damageMultiplier * typeMultiplier * envMultiplier);
-
-  const baseMin = rndMin ?? -rnd;
-  const dexRatio = Math.min(1, Math.max(0, dexterity * 0.02));
-  const randomMin = baseMin + (rnd - baseMin) * dexRatio;
-  const rolledPct = randomMin + Math.random() * (rnd - randomMin);
-  const finalDmg = Math.floor(dmg * (1 + rolledPct * 0.01)) * count;
-
-  return Math.max(1, finalDmg);
+  return applyRandomDamage({ dmg, count, rnd, rndMin, statValue: dexterity });
 }
 
 export function calculateSpellDamage({
@@ -117,35 +141,17 @@ export function calculateSpellDamage({
   const SPELL_LEVEL = 10;
   const SPELL_WEAPON_VAL = 15;
 
-  if (abilities.includes("giant_killer")) {
-    magic += 5;
-  } else if (abilities.includes("all_stats_1")) {
-    magic += 1;
-  }
+  const spellStats = { magic };
+  applyGiantOrAllStatsBonus(spellStats, abilities);
+  magic = spellStats.magic;
 
   const attack = (magic * SPELL_WEAPON_VAL * (SPELL_LEVEL + 3)) / 300;
   const baseDamage = (attack * power * 15) / (enemyDef + 15);
 
-  let geographyMultiplier = 0;
-  if (spellAttr.includes("冥")) {
-    if (leylineState === "weak") geographyMultiplier = 0.1;
-    if (leylineState === "strong") geographyMultiplier = 0.3;
-  }
-
-  let damageMultiplier = 1.0;
-  if (abilities.includes("tech_mastery")) damageMultiplier += 0.1;
-  if (isFullHp && abilities.includes("fine_attack")) damageMultiplier += 0.2;
-  if (isWeak && abilities.includes("weak_hitter")) damageMultiplier += 0.2;
-
-  const typeMultiplier = (isOverdrive || isCritical) ? 2.0 : (isWeak ? 1.4 : 1.0);
+  const geographyMultiplier = getGeographyMultiplier(spellAttr, leylineState);
+  const damageMultiplier = getDamageMultiplier({ abilities, isFullHp, isWeak });
+  const typeMultiplier = getTypeMultiplier({ isWeak, isOverdrive, isCritical });
   const envMultiplier = 1 + geographyMultiplier;
   const dmg = Math.floor(baseDamage * damageMultiplier * typeMultiplier * envMultiplier);
-
-  const baseMin = rndMin ?? -rnd;
-  const magRatio = Math.min(1, Math.max(0, magic * 0.02));
-  const randomMin = baseMin + (rnd - baseMin) * magRatio;
-  const rolledPct = randomMin + Math.random() * (rnd - randomMin);
-  const finalDmg = Math.floor(dmg * (1 + rolledPct * 0.01)) * count;
-
-  return Math.max(1, finalDmg);
+  return applyRandomDamage({ dmg, count, rnd, rndMin, statValue: magic });
 }

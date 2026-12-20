@@ -3,7 +3,7 @@ import { WEAPONS, ARMORS } from "./data/items.js";
 import { WEAPON_SKILLS, getAvailableSpells, FORMATIONS, EVASIONS } from "./data/skills.js";
 import { BattleEngine } from "./core/battleEngine.js";
 import { getPresetForWeapon } from "./data/presets.js";
-import { ORIGINAL_BOSS_DATA, SEVEN_HEROES_DATA } from "./data/enemies.js";
+import { SEVEN_HEROES_DATA } from "./data/enemies.js";
 
 let engine = null;
 let currentActiveActor = null;
@@ -30,12 +30,60 @@ function getDefaultEmperorName(char) {
 }
 
 function getSlotDisplayName(slot) {
-  const char = CHARACTERS.find(c => c.id === slot?.charId);
+  const char = getCharacterForSlot(slot);
   if (!char) return "";
   if (char.class === "皇帝") {
     return (customEmperorName ?? "").trim() || getDefaultEmperorName(char);
   }
   return char.name;
+}
+
+function getCharacterForSlot(slot) {
+  return CHARACTERS.find(c => c.id === slot?.charId);
+}
+
+function getEmperorSlot() {
+  return partyConfig.find(slot => getCharacterForSlot(slot)?.class === "皇帝");
+}
+
+function getEmperorCharacter() {
+  const emperorSlot = getEmperorSlot();
+  return emperorSlot ? getCharacterForSlot(emperorSlot) : null;
+}
+
+function hasEmperorInParty() {
+  return Boolean(getEmperorCharacter());
+}
+
+function normalizeEquipBaseName(name) {
+  return name.replace(/・改$/, "");
+}
+
+function clearAllyActionTimer() {
+  if (allyActionTimer) {
+    clearTimeout(allyActionTimer);
+    allyActionTimer = null;
+  }
+}
+
+function clearEnemyChainTimer() {
+  if (enemyChainTimer) {
+    clearTimeout(enemyChainTimer);
+    enemyChainTimer = null;
+  }
+}
+
+function clearDefeatSequenceTimer() {
+  if (defeatSequenceTimer) {
+    clearTimeout(defeatSequenceTimer);
+    defeatSequenceTimer = null;
+  }
+}
+
+function clearBattleTimers() {
+  clearAllyActionTimer();
+  clearEnemyChainTimer();
+  clearDefeatSequenceTimer();
 }
 
 function convertLegacySpellSet(m) {
@@ -69,8 +117,7 @@ function applyWeaponPreset(weaponType) {
     };
   });
 
-  const empSlot = partyConfig.find(s => CHARACTERS.find(c => c.id === s.charId)?.class === "皇帝");
-  const empChar = empSlot ? CHARACTERS.find(c => c.id === empSlot.charId) : null;
+  const empChar = getEmperorCharacter();
   customEmperorName = empChar ? getDefaultEmperorName(empChar) : "てつお";
   if (emperorNameInput) {
     emperorNameInput.value = customEmperorName;
@@ -87,8 +134,7 @@ function getEligibleCharacters(weaponType) {
 }
 
 function renderPartySetup() {
-  const empSlot = partyConfig.find(s => CHARACTERS.find(c => c.id === s.charId)?.class === "皇帝");
-  const empChar = empSlot ? CHARACTERS.find(c => c.id === empSlot.charId) : null;
+  const empChar = getEmperorCharacter();
   if (emperorNameControl && emperorNameInput) {
     emperorNameControl.style.display = empChar ? "inline-flex" : "none";
     if (empChar) {
@@ -98,12 +144,16 @@ function renderPartySetup() {
       emperorNameInput.value = customEmperorName;
     }
   }
+  const empGender = empChar ? (empChar.female ? "female" : "male") : null;
   const weaponType = weaponTypeSelect.value;
   const eligibleChars = getEligibleCharacters(weaponType);
   const nonEmperorEligible = eligibleChars.filter(c => c.class !== "皇帝");
   const emperors = CHARACTERS.filter(c => c.class === "皇帝");
   const allowAllEquips = Boolean(allowAllEquipsCheckbox?.checked);
-  const canUseItem = (item) => allowAllEquips || item.limit !== 0;
+  const canUseItem = (item) => {
+    if (item.emperorGender && item.emperorGender !== empGender) return false;
+    return allowAllEquips || item.limit !== 0;
+  };
 
   const eligibleWeapons = WEAPONS.filter(w => w.type === weaponType && canUseItem(w));
   const eligibleWeapons2 = WEAPONS.filter(w => w.id === "none_weapon" || (w.type !== "体術" && canUseItem(w)));
@@ -119,7 +169,7 @@ function renderPartySetup() {
 
   // 現在パーティに編成されているクラス一覧を取得
   const activeClasses = new Set(
-    partyConfig.map(s => CHARACTERS.find(c => c.id === s.charId)?.class).filter(Boolean)
+    partyConfig.map(slot => getCharacterForSlot(slot)?.class).filter(Boolean)
   );
 
   // 編成していないクラスの固有アビリティ ＋ 特殊アビリティを選択肢として構築
@@ -132,7 +182,7 @@ function renderPartySetup() {
 
   slotsContainer.innerHTML = "";
 
-  const hasAnyEmperor = partyConfig.some(s => CHARACTERS.find(c => c.id === s.charId)?.class === "皇帝");
+  const hasAnyEmperor = hasEmperorInParty();
   const labelRows = [
     "クラス", "キャラ", "武器1", "武器2", "盾", "体防具", "頭防具", "腕防具", "足防具", "装飾", "術系統", "固有アビ",
     hasAnyEmperor ? "任意アビ1" : "任意アビ",
@@ -167,6 +217,7 @@ function renderPartySetup() {
     if (!eligibleWeapons.some(w => w.id === slot.weaponId) && eligibleWeapons.length > 0) {
       slot.weaponId = eligibleWeapons[0].id;
     }
+    if (!eligibleWeapons2.some(w => w.id === slot.weapon2Id)) slot.weapon2Id = "none_weapon";
     if (!eligibleShields.some(a => a.id === slot.shieldId)) slot.shieldId = "none_shield";
     if (!eligibleBodies.some(a => a.id === slot.bodyId)) slot.bodyId = "none_body";
     if (!eligibleHeads.some(a => a.id === slot.headId)) slot.headId = "none_head";
@@ -300,7 +351,7 @@ function renderPartySetup() {
     const newItem = allEquipItems.find(i => i.id === newItemId);
     if (!newItem || newItem.limit === 0 || newItem.limit >= 99) return;
 
-    const targetBaseName = newItem.name.replace(/・改$/, "");
+    const targetBaseName = normalizeEquipBaseName(newItem.name);
 
     // 同一ベース名（・改含む）を装備している全スロットを収集（今回変更したスロットを優先して残す）
     const equippedRefs = [];
@@ -311,7 +362,7 @@ function renderPartySetup() {
         const id = s[f];
         if (!id || id.startsWith("none_")) return;
         const item = allEquipItems.find(i => i.id === id);
-        if (item && item.name.replace(/・改$/, "") === targetBaseName) {
+        if (item && normalizeEquipBaseName(item.name) === targetBaseName) {
           sharedLimit = Math.max(sharedLimit, item.limit);
           equippedRefs.push({ pIdx, field: f, isCurrent: pIdx === changedIdx && f === changedField });
         }
@@ -689,18 +740,26 @@ function calcMemberStats(slot, slotIndex) {
   // 武器ごとのスキル生成ヘルパー（weaponSlot: 1 | 2）
   const buildSkillsForWeapon = (wpn, weaponSlot) => {
     if (!wpn) return [];
+    const isSecond = weaponSlot === 2;
+    const skillSources = isSecond ? [wpn] : [wpn, ...armors];
     const wpnSkillIds = new Set(
-      [wpn, ...armors].flatMap(item =>
+      skillSources.flatMap(item =>
         Array.isArray(item?.weaponSkill) ? item.weaponSkill : (item?.weaponSkill ? [item.weaponSkill] : [])
       )
     );
+
+    const canUseNormalSkill = (s) => {
+      if (isSecond) return Boolean(s.allowSecondWeapon);
+      return unlockAllSkills || Boolean(s.playable);
+    };
+
     const primary = (WEAPON_SKILLS[wpn.type] || [])
-      .filter(s => (s.isWeaponSkill ? wpnSkillIds.has(s.id) : (unlockAllSkills || Boolean(s.playable))))
+      .filter(s => (s.isWeaponSkill ? wpnSkillIds.has(s.id) : canUseNormalSkill(s)))
       .map(s => ({ ...s, skillWeaponType: wpn.type, weaponSlot }));
 
     const extra = wpn.extraSkillType
       ? (WEAPON_SKILLS[wpn.extraSkillType] || [])
-        .filter(s => !s.isWeaponSkill && (unlockAllSkills || Boolean(s.playable)))
+        .filter(s => !s.isWeaponSkill && canUseNormalSkill(s))
         .filter(s => !primary.some(ps => ps.name === s.name))
         .map(s => ({ ...s, skillWeaponType: wpn.extraSkillType, weaponSlot }))
       : [];
@@ -853,7 +912,7 @@ function validateParty() {
       if (id && !id.startsWith("none_")) {
         const item = allItems.find(i => i.id === id);
         if (item) {
-          const baseName = item.name.replace(/・改$/, "");
+          const baseName = normalizeEquipBaseName(item.name);
           if (!itemGroups[baseName]) {
             itemGroups[baseName] = { count: 0, limit: item.limit };
           }
@@ -870,9 +929,21 @@ function validateParty() {
     }
   }
 
-  const emperorCount = partyConfig.filter(s => CHARACTERS.find(c => c.id === s.charId)?.class === "皇帝").length;
+  const empChar = getEmperorCharacter();
+  const emperorCount = partyConfig.filter(slot => getCharacterForSlot(slot)?.class === "皇帝").length;
   if (emperorCount !== 1) {
     errors.push("最終皇帝（男または女）をパーティに1名編成してください。");
+  } else if (empChar) {
+    const empGender = empChar.female ? "female" : "male";
+    partyConfig.forEach(slot => {
+      [slot.weaponId, slot.weapon2Id].forEach(wId => {
+        const w = WEAPONS.find(item => item.id === wId);
+        if (w?.emperorGender && w.emperorGender !== empGender) {
+          const genderLabel = w.emperorGender === "male" ? "男" : "女";
+          errors.push(`「${w.name}」は最終皇帝（${genderLabel}）編成時のみ装備可能です。`);
+        }
+      });
+    });
   }
 
   return { errors, warnings };
@@ -882,14 +953,8 @@ function startBattle() {
   const { errors, warnings } = validateParty();
   const errorBox = document.getElementById("validation-errors");
 
-  if (allyActionTimer) {
-    clearTimeout(allyActionTimer);
-    allyActionTimer = null;
-  }
-  if (enemyChainTimer) {
-    clearTimeout(enemyChainTimer);
-    enemyChainTimer = null;
-  }
+  clearAllyActionTimer();
+  clearEnemyChainTimer();
 
   if (errors.length > 0) {
     errorBox.innerHTML = [
@@ -904,10 +969,7 @@ function startBattle() {
   const members = partyConfig.map((slot, idx) => calcMemberStats(slot, idx));
   const formation = FORMATIONS[formationSelect.value] || Object.values(FORMATIONS)[0];
   engine = new BattleEngine(members, formation);
-  if (defeatSequenceTimer) {
-    clearTimeout(defeatSequenceTimer);
-    defeatSequenceTimer = null;
-  }
+  clearDefeatSequenceTimer();
   defeatSequenceDone = false;
   document.getElementById("setup-view").classList.remove("active");
   document.getElementById("battle-view").classList.add("active");
@@ -915,14 +977,8 @@ function startBattle() {
 }
 
 function stepBattle() {
-  if (allyActionTimer) {
-    clearTimeout(allyActionTimer);
-    allyActionTimer = null;
-  }
-  if (enemyChainTimer) {
-    clearTimeout(enemyChainTimer);
-    enemyChainTimer = null;
-  }
+  clearAllyActionTimer();
+  clearEnemyChainTimer();
 
   currentActiveActor = engine.advanceUntilPlayerOrEnd();
   activeCommandTab = "SKILL";
@@ -930,7 +986,16 @@ function stepBattle() {
 
   // 七英雄の行動中（DECLARE: 宣言ウェイト / RESOLVE: 着弾エフェクト後ウェイト）
   if (engine.status === "ONGOING" && currentActiveActor?.side === "ENEMY") {
-    const waitMs = currentActiveActor.phase === "DECLARE" ? 550 : 700;
+    const isAbyssStep = currentActiveActor.forcedSkill === "アビスゲート";
+    const isShinagawaAppear = currentActiveActor.id === "shinagawa" && engine.turn === 7;
+    let waitMs = currentActiveActor.phase === "DECLARE" ? 550 : 700;
+    if (currentActiveActor.phase === "BARRIER_CHANGE") {
+      waitMs = 950;
+    } else if (isAbyssStep) {
+      waitMs = currentActiveActor.phase === "DECLARE" ? 750 : 1500;
+    } else if (isShinagawaAppear) {
+      waitMs = currentActiveActor.phase === "DECLARE" ? 700 : 1050;
+    }
     enemyChainTimer = setTimeout(() => {
       enemyChainTimer = null;
       stepBattle();
@@ -947,10 +1012,7 @@ function stepBattle() {
 let allyActionTimer = null;
 
 function runPlayerActionWithDelay(command) {
-  if (allyActionTimer) {
-    clearTimeout(allyActionTimer);
-    allyActionTimer = null;
-  }
+  clearAllyActionTimer();
   const actingActor = currentActiveActor;
   engine.executePlayerAction(actingActor.uid, command);
 
@@ -988,6 +1050,10 @@ function renderBattleView() {
   leylineEl.classList.toggle("strong", engine.leyline === "strong");
 
   // 円形レール上の七英雄描画
+  const enemyPanel = document.querySelector(".rs2-enemy-panel");
+  if (enemyPanel) {
+    enemyPanel.classList.toggle("is-abyss-opened", Boolean(engine.isAbyssGateOpened));
+  }
   const railLayer = document.getElementById("rail-heroes-layer");
   if (railLayer) {
     const YAMANOTE_ANGLES = {
@@ -1018,7 +1084,10 @@ function renderBattleView() {
       const angle = (deg * Math.PI) / 180;
       const baseLeft = 50 + radiusPct * Math.cos(angle);
       const baseTop = 50 + radiusPct * Math.sin(angle);
-      const isActing = currentActiveActor?.side === "ENEMY" && currentActiveActor?.id === h.id;
+      const isActing =
+        currentActiveActor?.side === "ENEMY" &&
+        currentActiveActor?.phase !== "BARRIER_CHANGE" &&
+        currentActiveActor?.id === h.id;
       const isEnlarged = isActing && (currentActiveActor?.phase === "DECLARE" || currentActiveActor?.phase === "RESOLVE");
 
       let node = existingNodes.get(h.id);
@@ -1122,10 +1191,7 @@ function renderBattleView() {
         }, 10200);
       }
     } else {
-      if (defeatSequenceTimer) {
-        clearTimeout(defeatSequenceTimer);
-        defeatSequenceTimer = null;
-      }
+      clearDefeatSequenceTimer();
       defeatSequenceDone = false;
       delete railArena.dataset.defeatPlayed;
       railArena.classList.remove("is-enemy-defeated");
@@ -1616,14 +1682,7 @@ weaponTypeSelect.addEventListener("change", () => {
 formationSelect.addEventListener("change", renderPartySetup);
 document.getElementById("start-battle-btn").addEventListener("click", startBattle);
 document.getElementById("quit-battle-btn").addEventListener("click", () => {
-  if (allyActionTimer) {
-    clearTimeout(allyActionTimer);
-    allyActionTimer = null;
-  }
-  if (enemyChainTimer) {
-    clearTimeout(enemyChainTimer);
-    enemyChainTimer = null;
-  }
+  clearBattleTimers();
   document.getElementById("battle-view").classList.remove("active");
   document.getElementById("setup-view").classList.add("active");
 });
@@ -1642,8 +1701,7 @@ if (emperorNameInput) {
     renderFormationPreview();
   });
   emperorNameInput.addEventListener("change", (e) => {
-    const empSlot = partyConfig.find(s => CHARACTERS.find(c => c.id === s.charId)?.class === "皇帝");
-    const empChar = empSlot ? CHARACTERS.find(c => c.id === empSlot.charId) : null;
+    const empChar = getEmperorCharacter();
     const trimmed = e.target.value.trim();
     customEmperorName = trimmed || getDefaultEmperorName(empChar) || "てつお";
     e.target.value = customEmperorName;

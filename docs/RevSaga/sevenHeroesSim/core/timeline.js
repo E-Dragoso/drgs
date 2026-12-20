@@ -24,7 +24,7 @@ function pickRandomElements(arr, count) {
 }
 
 // 0に近いほど出やすく±4に離れるほど出にくい重み付け乱数
-function getWeightedRandomOffset() {
+export function getWeightedRandomOffset() {
   const pool = [-4, -3, -3, -2, -2, -2, -1, -1, -1, -1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 3, 3, 4];
   return pool[randomInt(0, pool.length - 1)];
 }
@@ -84,15 +84,19 @@ export function generateTurnTimeline(turn, partyMembers, isFormationActive, useS
     const newHero = SEVEN_HEROES_DATA.find(h => h.appearTurn === turn);
     if (newHero) {
       if (newHero.id === "shinagawa") {
-        activeActors.push({
-          uid: `${turn}_enemy_${newHero.id}`,
-          id: newHero.id,
-          name: newHero.name,
-          side: "ENEMY",
-          baseSpeed: newHero.speed,
-          priorityType: "LAST",
-          forcedSkill: newHero.fixedSkill,
-          done: false
+        const skills = newHero.fixedSkills || (newHero.fixedSkill ? [newHero.fixedSkill] : [null]);
+        skills.forEach((skillName, idx) => {
+          activeActors.push({
+            uid: `${turn}_enemy_${newHero.id}_${idx}`,
+            id: newHero.id,
+            name: newHero.name,
+            side: "ENEMY",
+            baseSpeed: newHero.speed,
+            priorityType: "LAST",
+            forcedSkill: skillName,
+            appearStepIndex: idx,
+            done: false
+          });
         });
       } else {
         activeActors.push({
@@ -107,35 +111,7 @@ export function generateTurnTimeline(turn, partyMembers, isFormationActive, useS
         });
       }
     }
-  } else if (turn === 8) {
-    const firstStriker = pickRandomElements(SEVEN_HEROES_DATA, 1)[0];
-    const remainingHeroes = SEVEN_HEROES_DATA.filter(h => h.id !== firstStriker.id);
-    const normalAttackers = pickRandomElements(remainingHeroes, randomInt(2, 3));
-
-    activeActors.push({
-      uid: `${turn}_enemy_${firstStriker.id}`,
-      id: firstStriker.id,
-      name: firstStriker.name,
-      side: "ENEMY",
-      baseSpeed: firstStriker.speed,
-      priorityType: "FIRST",
-      forcedSkill: null,
-      done: false
-    });
-
-    for (const hero of normalAttackers) {
-      activeActors.push({
-        uid: `${turn}_enemy_${hero.id}`,
-        id: hero.id,
-        name: hero.name,
-        side: "ENEMY",
-        baseSpeed: hero.speed,
-        priorityType: "NORMAL",
-        forcedSkill: null,
-        done: false
-      });
-    }
-  } else if (turn === 9) {
+  } else if (turn === 8 || turn === 9) {
     const attackers = pickRandomElements(SEVEN_HEROES_DATA, 4);
     for (const hero of attackers) {
       activeActors.push({
@@ -200,6 +176,9 @@ export function sortTimelineActors(actors) {
     if (a.priorityRank !== b.priorityRank) return a.priorityRank - b.priorityRank;
     if (a.chainStepIndex != null && b.chainStepIndex != null) {
       return a.chainStepIndex - b.chainStepIndex;
+    }
+    if (a.appearStepIndex != null && b.appearStepIndex != null) {
+      return a.appearStepIndex - b.appearStepIndex;
     }
     if (b.finalSpeed !== a.finalSpeed) return b.finalSpeed - a.finalSpeed;
     return b.tieBreaker - a.tieBreaker;
