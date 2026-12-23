@@ -274,7 +274,7 @@ export const ALL_SPELLS = [
   { id: "hellfire", name: "ヘルファイア", bp: 9, type: "magic_dmg", power: 21, rnd: 5, attr: "umbrology", attrs: ["umbrology", "pyrology"], range: "ranged" },
   { id: "ghost_light", name: "ゴーストライト", bp: 12, type: "magic_status", power: 0, rnd: 0, attr: "umbrology", attrs: ["umbrology", "pyrology"], range: "ranged", status: "charm" },
   { id: "sand_storm", name: "サンドストーム", bp: 14, type: "magic_dmg", power: 14, rnd: 5, attr: "umbrology", attrs: ["umbrology", "terrology"], range: "ranged", area: "all", status: "blind" },
-  { id: "wraith_form", name: "レイスフォーム", bp: 17, type: "buff_wraith_form", power: 0, rnd: 0, attr: "umbrology", attrs: ["umbrology", "terrology"], range: "self", lpCost: 1, playable: true },
+  { id: "wraith_form", name: "レイスフォーム", bp: 17, type: "buff_wraith_form", power: 0, rnd: 0, attr: "umbrology", attrs: ["umbrology", "terrology"], range: "self", lpCost: 1 },
   { id: "landslide", name: "デブリスフロー", bp: 29, type: "magic_dmg", power: 27, rnd: 20, attr: "umbrology", attrs: ["umbrology", "terrology"], range: "ranged", area: "all", defDown: true, ignoreMagicShield: true, playable: true },
   { id: "dark_sphere", name: "ダークスフィア", bp: 12, type: "magic_percent_hp", power: 0, rnd: 0, attr: "umbrology", attrs: ["umbrology", "aerology"], range: "ranged", percentHpDmg: 0.5 },
   { id: "vortex", name: "ヴォーテクス", bp: 18, type: "magic_dispel", power: 0, rnd: 0, attr: "umbrology", attrs: ["umbrology", "aerology"], range: "all_units", area: "all" },
