@@ -3,85 +3,106 @@ export const ORIGINAL_BOSS_DATA = {
   weakLeylineHeal: 8610,    // 2.5%
   strongLeylineHeal: 13776, // 4.0%
   def: 5,
+  skillLevel: 44,
   weaknesses: {
-    turn1to7: ["小剣", "棍棒", "水", "地", "風", "冥"],
-    turn8plus: ["剣", "小剣", "槍", "斧", "火", "風"]
+    turn1to7: ["shortsword", "club", "hydrology", "terrology", "aerology", "umbrology"],
+    turn8plus: ["sword", "shortsword", "spear", "axe", "pyrology", "aerology"]
   }
+};
+
+// 敵専用調整技の威力データ（スキルレベル44換算で現行実測値に一致させた概算値）
+export const ENEMY_EXCLUSIVE_SKILLS = {
+  hp_absorb_enemy: { name: "体力吸収（敵専用）", power: 25 },
+  maelstrom: { name: "メイルシュトローム", power: 19 },
+  dark_nova: { name: "ダークノヴァ", power: 30 }
 };
 
 export const SEVEN_HEROES_DATA = [
   {
-    id: "ueno", name: "上野", speed: 15, appearTurn: 1, fixedSkill: "流し斬り",
+    id: "ueno", name: "上野", speed: 15, appearTurn: 1, baseAttack: 1176, fixedSkill: "流し斬り", fixedSkillId: "flowing_slash",
     actions: [
-      { name: "流し斬り", weight: 14, attr: "無", aoe: false, defType: "physical", attackPower: 4680, varianceMin: 0.90, varianceMax: 1.10, isPhys: true, debuff: "str" },
-      { name: "月影", weight: 17, attr: "冥", aoe: true, defType: "composite", attackPower: 2000, varianceMin: 0.90, varianceMax: 1.10, isPhys: true },
-      { name: "赤竜破", weight: 8, attr: "火", aoe: true, defType: "composite", attackPower: 3500, varianceMin: 0.90, varianceMax: 1.10, isPhys: true },
-      { name: "下り飛竜", weight: 10, attr: "無", aoe: false, defType: "physical", attackPower: 7930, varianceMin: 0.93, varianceMax: 1.07, isPhys: true },
-      { name: "ヴォーテクス", weight: 5, attr: "冥", aoe: true, defType: "magical", attackPower: 0, isPhys: false, dispel: true }
+      { id: "flowing_slash", name: "流し斬り", weight: 14, attr: "none", aoe: false, defType: "physical", power: 23, varianceMin: 0.90, varianceMax: 1.10, isPhys: true, debuff: "str" },
+      { id: "lunar_blade", name: "月影", weight: 17, attr: "umbrology", aoe: true, defType: "composite", power: 12, varianceMin: 0.90, varianceMax: 1.10, isPhys: true },
+      { id: "red_drake_wave", name: "赤竜破", weight: 8, attr: "pyrology", aoe: true, defType: "composite", power: 19, varianceMin: 0.90, varianceMax: 1.10, isPhys: true },
+      { id: "swooping_dragon", name: "下り飛竜", weight: 10, attr: "none", aoe: false, defType: "physical", power: 43, varianceMin: 0.93, varianceMax: 1.07, isPhys: true },
+      { id: "vortex", name: "ヴォーテクス", weight: 5, attr: "umbrology", attrs: ["umbrology", "aerology"], aoe: true, defType: "magical", power: 0, isPhys: false, dispel: true }
     ]
   },
   {
-    id: "ikebukuro", name: "池袋", speed: 14, appearTurn: 2, fixedSkill: "テンプテーション",
+    id: "ikebukuro", name: "池袋", speed: 14, appearTurn: 2, baseAttack: 851, fixedSkill: "テンプテーション", fixedSkillId: "temptation",
     actions: [
-      { name: "テンプテーション", weight: 18, attr: "無", aoe: true, defType: "magical", attackPower: 0, isPhys: false, status: "charm_male" },
-      { name: "召雷", weight: 16, attr: "水・風", aoe: false, rangeType: "circle", defType: "magical", attackPower: 4000, varianceMin: 0.80, varianceMax: 1.20, isPhys: false },
-      { name: "体力吸収", weight: 7, attr: "風", aoe: false, defType: "magical", attackPower: 3380, varianceMin: 0.90, varianceMax: 1.10, isPhys: false, drainHp: true },
-      { name: "ゴーストライト", weight: 2, attr: "火・冥", aoe: false, defType: "magical", attackPower: 0, isPhys: false, status: "charm" }
+      { id: "temptation", name: "テンプテーション", weight: 18, attr: "none", aoe: true, defType: "magical", power: 0, isPhys: false, status: "charm_male" },
+      { id: "call_lightning", name: "召雷", weight: 16, attr: "aerology", attrs: ["aerology", "hydrology"], aoe: false, rangeType: "circle", defType: "magical", power: 30, varianceMin: 0.80, varianceMax: 1.20, isPhys: false },
+      { id: "hp_absorb_enemy", name: "体力吸収", weight: 7, attr: "aerology", aoe: false, defType: "magical", power: ENEMY_EXCLUSIVE_SKILLS.hp_absorb_enemy.power, varianceMin: 0.90, varianceMax: 1.10, isPhys: false, drainHp: true, isEnemyExclusive: true },
+      { id: "ghost_light", name: "ゴーストライト", weight: 2, attr: "umbrology", attrs: ["umbrology", "pyrology"], aoe: false, defType: "magical", power: 0, isPhys: false, status: "charm" }
     ]
   },
   {
-    id: "ebisu", name: "恵比寿", speed: 8, appearTurn: 3, fixedSkill: "メイルシュトローム",
+    id: "ebisu", name: "恵比寿", speed: 8, appearTurn: 3, baseAttack: 1353, fixedSkill: "メイルシュトローム", fixedSkillId: "maelstrom",
     actions: [
-      { name: "メイルシュトローム", weight: 5, attr: "水", aoe: true, defType: "magical", attackPower: 4000, varianceMin: 0.85, varianceMax: 1.15, isPhys: false },
-      { name: "乱れ突き", weight: 13, attr: "無", aoe: false, defType: "physical", attackPower: 2210, hits: 4, varianceMin: 0.95, varianceMax: 1.05, isPhys: true },
-      { name: "二段突き", weight: 19, attr: "無", aoe: false, defType: "physical", attackPower: 2119, hits: 2, varianceMin: 0.90, varianceMax: 1.10, isPhys: true }
+      { id: "maelstrom", name: "メイルシュトローム", weight: 5, attr: "hydrology", aoe: true, defType: "magical", power: ENEMY_EXCLUSIVE_SKILLS.maelstrom.power, varianceMin: 0.85, varianceMax: 1.15, isPhys: false, isEnemyExclusive: true },
+      { id: "mega_thrust", name: "乱れ突き", weight: 13, attr: "none", aoe: false, defType: "physical", power: 8, hits: 4, varianceMin: 0.95, varianceMax: 1.05, isPhys: true },
+      { id: "double_stab", name: "二段突き", weight: 19, attr: "none", aoe: false, defType: "physical", power: 10, hits: 2, varianceMin: 0.90, varianceMax: 1.10, isPhys: true }
     ]
   },
   {
-    id: "gotanda", name: "五反田", speed: 8, appearTurn: 4, fixedSkill: "活殺獣神衝",
+    id: "gotanda", name: "五反田", speed: 8, appearTurn: 4, baseAttack: 1030, fixedSkill: "活殺獣神衝", fixedSkillId: "divine_lancer",
     actions: [
-      { name: "活殺獣神衝", weight: 16, attr: "無", aoe: false, defType: "physical", attackPower: 4680, varianceMin: 0.90, varianceMax: 1.10, isPhys: true, debuff: "str_spd" },
-      { name: "プラズマスラスト", weight: 14, attr: "風", aoe: false, rangeType: "row", defType: "composite", attackPower: 4290, varianceMin: 0.90, varianceMax: 1.10, isPhys: true }
+      { id: "divine_lancer", name: "活殺獣神衝", weight: 16, attr: "none", aoe: false, defType: "physical", power: 29, varianceMin: 0.90, varianceMax: 1.10, isPhys: true, debuff: "str_spd" },
+      { id: "plasma_thrust", name: "プラズマスラスト", weight: 14, attr: "aerology", aoe: false, rangeType: "row", defType: "composite", power: 15, varianceMin: 0.90, varianceMax: 1.10, isPhys: true }
     ]
   },
   {
-    id: "okubo", name: "新大久保", speed: 14, appearTurn: 5, fixedSkill: "マリオネット",
+    id: "okubo", name: "新大久保", speed: 14, appearTurn: 5, baseAttack: 1443, fixedSkill: "マリオネット", fixedSkillId: "marionette",
     actions: [
-      { name: "マリオネット", weight: 8, attr: "無", aoe: false, defType: "magical", attackPower: 0, isPhys: false, status: "marionette" },
-      { name: "骨砕き", weight: 5, attr: "無", aoe: false, defType: "physical", attackPower: 4069, varianceMin: 0.90, varianceMax: 1.10, isPhys: true, debuff: "str" },
-      { name: "フルフラット", weight: 3, attr: "無", aoe: false, defType: "physical", attackPower: 5877, varianceMin: 0.95, varianceMax: 1.05, isPhys: true },
-      { name: "ダブルヒット", weight: 1, attr: "無", aoe: false, defType: "physical", attackPower: 2486, hits: 2, varianceMin: 0.95, varianceMax: 1.05, isPhys: true }
+      { id: "marionette", name: "マリオネット", weight: 8, attr: "none", aoe: false, defType: "magical", power: 0, isPhys: false, status: "marionette" },
+      { id: "bonecrusher", name: "骨砕き", weight: 5, attr: "none", aoe: false, defType: "physical", power: 18, varianceMin: 0.90, varianceMax: 1.10, isPhys: true, debuff: "str" },
+      { id: "full_flat", name: "フルフラット", weight: 3, attr: "none", aoe: false, defType: "physical", power: 26, varianceMin: 0.95, varianceMax: 1.05, isPhys: true },
+      { id: "twinstrike", name: "ダブルヒット", weight: 1, attr: "none", aoe: false, defType: "physical", power: 11, hits: 2, varianceMin: 0.95, varianceMax: 1.05, isPhys: true }
     ]
   },
   {
-    id: "shinjuku", name: "新宿", speed: 3, appearTurn: 6, fixedSkill: "ソウルスティール",
+    id: "shinjuku", name: "新宿", speed: 3, appearTurn: 6, baseAttack: 851, fixedSkill: "ソウルスティール", fixedSkillId: "soulsteal",
     actions: [
-      { name: "ソウルスティール", weight: 4, attr: "冥", aoe: false, defType: "magical", attackPower: 0, isPhys: false, soulSteal: true },
-      { name: "イルストーム", weight: 3, attr: "火・冥", aoe: true, defType: "magical", attackPower: 0, isPhys: false, status: "poison" },
-      { name: "ライフスティール", weight: 5, attr: "無", aoe: false, defType: "magical", attackPower: 0, isPhys: false, lpDmg: 1 },
-      { name: "ダークノヴァ", weight: 1, attr: "冥", aoe: true, defType: "magical", attackPower: 4000, varianceMin: 0.90, varianceMax: 1.10, isPhys: false }
+      { id: "soulsteal", name: "ソウルスティール", weight: 4, attr: "umbrology", aoe: false, defType: "magical", power: 0, isPhys: false, soulSteal: true },
+      { id: "ill_storm", name: "イルストーム", weight: 3, attr: "umbrology", attrs: ["umbrology", "hydrology"], aoe: true, defType: "magical", power: 0, isPhys: false, status: "poison" },
+      { id: "lifesteal", name: "ライフスティール", weight: 5, attr: "none", aoe: false, defType: "magical", power: 0, isPhys: false, lpDmg: 1 },
+      { id: "dark_nova", name: "ダークノヴァ", weight: 1, attr: "umbrology", aoe: true, defType: "magical", power: ENEMY_EXCLUSIVE_SKILLS.dark_nova.power, varianceMin: 0.90, varianceMax: 1.10, isPhys: false, isEnemyExclusive: true }
     ]
   },
   {
-    id: "shinagawa", name: "品川", speed: 15, appearTurn: 7, fixedSkills: ["アビスゲート", "アストラルゲート"],
+    id: "shinagawa", name: "品川", speed: 15, appearTurn: 7, baseAttack: 963, fixedSkill: "アビスゲート", fixedSkillId: "abyss_gate",
     actions: [
-      { name: "アビスゲート", weight: 0, attr: "無", aoe: false, defType: "magical", attackPower: 0, isPhys: false, isAbyssGate: true },
-      { name: "アストラルゲート", weight: 1, attr: "冥", aoe: false, defType: "magical", attackPower: 0, isPhys: false, status: "confuse", addInvisible: true },
-      { name: "サイコバインド", weight: 6, attr: "天", aoe: false, rangeType: "circle", defType: "magical", attackPower: 3320, varianceMin: 0.90, varianceMax: 1.10, isPhys: false, status: "paralyze" }
+      { id: "psycho_shot", name: "サイコバインド", weight: 1, attr: "cosmology", aoe: false, rangeType: "circle", defType: "magical", power: 22, varianceMin: 0.90, varianceMax: 1.10, isPhys: false, status: "paralyze" }
     ]
   }
 ];
 
+export const BOSS_CORE_ACTIONS = {
+  abyssGate: { id: "abyss_gate", name: "アビスゲート", attr: "none", aoe: false, defType: "magical", power: 0, isPhys: false, isAbyssGate: true },
+};
+
+export const BOSS_CORE_HERO = {
+  id: "core",
+  name: "七英雄",
+  speed: 15,
+  baseAttack: 963,
+  actions: [
+    { id: "astral_gate", name: "アストラルゲート", weight: 1, attr: "umbrology", aoe: false, defType: "magical", power: 0, isPhys: false, status: "confuse", addInvisible: true }
+  ]
+};
+
 export const SEVEN_HEROES_CHAIN_ACTIONS = [
   {
     heroId: "shinagawa",
+    id: "psycho_shot",
     name: "サイコバインド",
     chainDisplayName: "サイコバインド",
-    attr: "天",
+    attr: "cosmology",
     aoe: false,
     rangeType: "circle",
     defType: "magical",
-    attackPower: 3320,
+    power: 22,
     varianceMin: 0.90,
     varianceMax: 1.10,
     isPhys: false,
@@ -90,13 +111,14 @@ export const SEVEN_HEROES_CHAIN_ACTIONS = [
   },
   {
     heroId: "gotanda",
+    id: "skewer",
     name: "くし刺し",
     chainDisplayName: "サイコ刺し",
-    attr: "無",
+    attr: "none",
     aoe: false,
     rangeType: "col",
     defType: "physical",
-    attackPower: 4069,
+    power: 17,
     varianceMin: 0.95,
     varianceMax: 1.05,
     isPhys: true,
@@ -104,25 +126,27 @@ export const SEVEN_HEROES_CHAIN_ACTIONS = [
   },
   {
     heroId: "ikebukuro",
+    id: "temptation",
     name: "テンプテーション",
     chainDisplayName: "サイコくしテーション",
-    attr: "無",
+    attr: "none",
     aoe: true,
     defType: "magical",
-    attackPower: 0,
+    power: 0,
     isPhys: false,
     status: "charm", // 女性にも有効
     isEnemyChain: true
   },
   {
     heroId: "ebisu",
+    id: "poseidon_shot",
     name: "ポセイドンシュート",
     chainDisplayName: "サイコくしテンプシュート",
-    attr: "水",
+    attr: "hydrology",
     aoe: false,
     rangeType: "col",
     defType: "physical",
-    attackPower: 8138,
+    power: 22,
     varianceMin: 0.95,
     varianceMax: 1.05,
     isPhys: true,
@@ -130,39 +154,51 @@ export const SEVEN_HEROES_CHAIN_ACTIONS = [
   },
   {
     heroId: "okubo",
+    id: "marionette",
     name: "マリオネット",
     chainDisplayName: "サイコくしテンプポセイドンネット",
-    attr: "無",
+    attr: "none",
     aoe: false,
     defType: "magical",
-    attackPower: 0,
+    power: 0,
     isPhys: false,
     status: "marionette",
     isEnemyChain: true
   },
   {
     heroId: "shinjuku",
+    id: "soulsteal",
     name: "ソウルスティール",
     chainDisplayName: "サイコくしテンプポセイドンマリオスティール",
-    attr: "冥",
+    attr: "umbrology",
     aoe: false,
     defType: "magical",
-    attackPower: 0,
+    power: 0,
     isPhys: false,
     soulSteal: true,
     isEnemyChain: true
   },
   {
     heroId: "ueno",
+    id: "red_drake_wave",
     name: "赤竜波",
     chainDisplayName: "サイコくしテンプポセイドンマリオソウル赤竜波",
-    attr: "火",
+    attr: "pyrology",
     aoe: true,
     defType: "composite",
-    attackPower: 2704,
+    power: 19,
     varianceMin: 0.90,
     varianceMax: 1.10,
     isPhys: true,
     isEnemyChain: true
   }
 ];
+
+// 敵の実効攻撃係数（attackPower相当値）をスキルレベル44と技威力から算出
+export function getEnemyAttackPower(heroData, action) {
+  if (!action || !action.power || action.power <= 0) return 0;
+  const baseAttack = heroData?.baseAttack ?? 1000;
+  const skillLevel = ORIGINAL_BOSS_DATA.skillLevel;
+  const attack = (baseAttack * (skillLevel + 3)) / 300;
+  return attack * action.power;
+}

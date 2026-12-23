@@ -1,18 +1,153 @@
 import { CHARACTERS, CLASS_ABILITIES, SPECIAL_ABILITIES, getInnateAbility } from "./data/characters.js";
 import { WEAPONS, ARMORS } from "./data/items.js";
 import { WEAPON_SKILLS, getAvailableSpells, FORMATIONS, EVASIONS } from "./data/skills.js";
-import { BattleEngine } from "./core/battleEngine.js";
+import { BattleEngine, calculateAggroWeights } from "./core/battleEngine.js";
 import { getPresetForWeapon } from "./data/presets.js";
-import { SEVEN_HEROES_DATA } from "./data/enemies.js";
+import { SEVEN_HEROES_DATA, getEnemyAttackPower } from "./data/enemies.js";
+
+// =========================================================================
+// 定数・マスタマッピング定義
+// =========================================================================
+
+const CLASS_LABELS = Object.freeze({
+  final_emperor: "皇帝",
+  heavy_infantry: "帝国重装歩兵",
+  light_infantry_m: "帝国軽装歩兵(男)",
+  light_infantry_f: "帝国軽装歩兵(女)",
+  ranger_m: "帝国猟兵(男)",
+  ranger_f: "帝国猟兵(女)",
+  court_mage_m: "宮廷魔術士(男)",
+  court_mage_f: "宮廷魔術士(女)",
+  mercenary_m: "フリーファイター(男)",
+  mercenary_f: "フリーファイター(女)",
+  freelance_mage_m: "フリーメイジ(男)",
+  freelance_mage_f: "フリーメイジ(女)",
+  imperial_guard_m: "インペリアルガード(男)",
+  imperial_guard_f: "インペリアルガード(女)",
+  strategist: "軍師",
+  levante_guard: "イーストガード",
+  desert_guard: "デザートガード",
+  amazon: "アマゾネス",
+  nomad_m: "ノーマッド(男)",
+  nomad_f: "ノーマッド(女)",
+  crusader_m: "ホーリーオーダー(男)",
+  crusader_f: "ホーリーオーダー(女)",
+  hunter: "ハンター",
+  diver: "海女",
+  corsair: "武装商船団",
+  saigo_clansman: "サイゴ族",
+  martial_artist: "格闘家",
+  vagabond_m: "シティシーフ(男)",
+  vagabond_f: "シティシーフ(女)",
+  salamander: "サラマンダー",
+  mole: "モール",
+  nereid: "ネレイド",
+  iris: "イーリス",
+  ninja: "忍者",
+  diviner: "陰陽師",
+  dancer: "踊り子",
+  imperial_blacksmith: "帝国鍛冶職人"
+});
+
+const WEAPON_LABELS = Object.freeze({
+  sword: "剣",
+  greatsword: "大剣",
+  axe: "斧",
+  club: "棍棒",
+  spear: "槍",
+  shortsword: "小剣",
+  bow: "弓",
+  martial_arts: "体術",
+  none: "なし"
+});
+
+const ATTR_LABELS = Object.freeze({
+  pyrology: "火",
+  hydrology: "水",
+  terrology: "地",
+  aerology: "風",
+  cosmology: "天",
+  umbrology: "冥",
+  none: "無"
+});
+
+const WEAKNESS_SHORT_LABELS = Object.freeze({
+  sword: "剣",
+  greatsword: "大剣",
+  axe: "斧",
+  club: "棍",
+  spear: "槍",
+  shortsword: "小",
+  bow: "弓",
+  martial_arts: "体",
+  pyrology: "火",
+  hydrology: "水",
+  terrology: "地",
+  aerology: "風",
+  cosmology: "天",
+  umbrology: "冥"
+});
+
+const MAGIC_SHIELD_LABELS = Object.freeze({
+  buff_self_burning: "🔥セルフバーニング",
+  fire_wall: "🔥炎の壁",
+  buff_water_dance: "💧水舞い",
+  buff_air_screen: "🌪️エアスクリーン",
+  buff_missile_guard: "🌪️ミサイルガード",
+  missile_guard: "🌪️ミサイルガード",
+  buff_shield_kongou: "🪨金剛盾",
+  buff_sword_barrier: "⚔️ソードバリア",
+  sword_barrier: "⚔️ソードバリア",
+  light_wall: "🛡️光の壁"
+});
+
+const YAMANOTE_ANGLES = Object.freeze({
+  "上野": -35,
+  "池袋": -120,
+  "新大久保": 202,
+  "新宿": 172,
+  "恵比寿": 135,
+  "五反田": 96,
+  "品川": 56
+});
+
+const EQUIP_FIELDS = Object.freeze([
+  "weaponId", "weapon2Id", "shieldId", "bodyId", "headId", "armId", "legId", "accId"
+]);
+
+const DEFAULT_EQUIP_VALUES = Object.freeze({
+  weaponId: "martial_arts",
+  weapon2Id: "none_weapon",
+  shieldId: "none_shield",
+  bodyId: "none_body",
+  headId: "none_head",
+  armId: "none_arm",
+  legId: "none_leg",
+  accId: "none_acc"
+});
+
+const PLUS_MINUS_ZERO_CHAR_IDS = new Set([
+  "wolverine", "ulysses", "gadafum", "falcon", "podo", "azami"
+]);
+
+const CIRCLED_NUMS = Object.freeze(["①", "②", "③", "④", "⑤"]);
+
+// =========================================================================
+// アプリケーション状態 & DOMキャッシュ
+// =========================================================================
 
 let engine = null;
 let currentActiveActor = null;
 let partyConfig = [];
 let activeCommandTab = "SKILL"; // "SKILL" | "SPELL" | "ITEM" | "OVERDRIVE"
-let enemyChainTimer = null;
-let defeatSequenceTimer = null;
+const timers = {
+  ally: null,
+  enemy: null,
+  defeat: null
+};
 let defeatSequenceDone = false;
-let sharedEvasions = ["soul_steal", "temptation", "none_ev", "none_ev"];
+let sharedEvasions = ["soulsteal_ev", "temptation", "none_ev", "none_ev"];
+let customEmperorName = "てつお";
 
 const weaponTypeSelect = document.getElementById("weapon-type-select");
 const formationSelect = document.getElementById("formation-select");
@@ -20,80 +155,133 @@ const emperorNameInput = document.getElementById("emperor-name-input");
 const emperorNameControl = document.getElementById("emperor-name-control");
 const slotsContainer = document.getElementById("party-slots-container");
 const allowAllEquipsCheckbox = document.getElementById("allow-all-equips-checkbox");
+const unlockAllAbilitiesCheckbox = document.getElementById("unlock-all-abilities-checkbox");
 const unlockAllSkillsCheckbox = document.getElementById("unlock-all-skills-checkbox");
+const unlockAllSpellsCheckbox = document.getElementById("unlock-all-spells-checkbox");
 
-let customEmperorName = "てつお";
+// =========================================================================
+// 共通ユーティリティ・ラベル・計算補助
+// =========================================================================
 
+/**
+ * 全武器・全防具（盾・ガーダー・体・頭・腕・足・装飾）の統合配列を返す
+ */
+function getAllEquipItems() {
+  return [
+    ...WEAPONS,
+    ...ARMORS.shield,
+    ...(ARMORS.buckler || []),
+    ...ARMORS.body,
+    ...ARMORS.head,
+    ...ARMORS.arm,
+    ...ARMORS.leg,
+    ...ARMORS.accessory
+  ];
+}
+
+/**
+ * クラスIDから表示用の日本語クラス名を取得する
+ */
+function getClassLabel(cls) {
+  return CLASS_LABELS[cls] || cls;
+}
+
+/**
+ * 武器系統IDから表示用の日本語名を取得する
+ */
+function getWeaponLabel(wType) {
+  return WEAPON_LABELS[wType] || wType;
+}
+
+/**
+ * 属性IDから表示用の日本語名を取得する
+ */
+function getAttrLabel(attr) {
+  return ATTR_LABELS[attr] || attr;
+}
+
+/**
+ * 最終皇帝の性別に応じたデフォルト皇帝名（てつお / てつこ）を返す
+ */
 function getDefaultEmperorName(char) {
-  if (!char || char.class !== "皇帝") return "";
+  if (!char || char.class !== "final_emperor") return "";
   return char.female ? "てつこ" : "てつお";
 }
 
+/**
+ * パーティスロットに対応するキャラクター定義オブジェクトを取得する
+ */
+function getCharacterForSlot(slot) {
+  return CHARACTERS.find(c => c.id === slot?.charId);
+}
+
+/**
+ * スロットの表示名を取得する（最終皇帝の場合はカスタム皇帝名を使用）
+ */
 function getSlotDisplayName(slot) {
   const char = getCharacterForSlot(slot);
   if (!char) return "";
-  if (char.class === "皇帝") {
+  if (char.class === "final_emperor") {
     return (customEmperorName ?? "").trim() || getDefaultEmperorName(char);
   }
   return char.name;
 }
 
-function getCharacterForSlot(slot) {
-  return CHARACTERS.find(c => c.id === slot?.charId);
-}
-
-function getEmperorSlot() {
-  return partyConfig.find(slot => getCharacterForSlot(slot)?.class === "皇帝");
-}
-
+/**
+ * 現在のパーティに編成されている最終皇帝キャラクター定義を返す（未編成なら null）
+ */
 function getEmperorCharacter() {
-  const emperorSlot = getEmperorSlot();
+  const emperorSlot = partyConfig.find(slot => getCharacterForSlot(slot)?.class === "final_emperor");
   return emperorSlot ? getCharacterForSlot(emperorSlot) : null;
 }
 
+/**
+ * パーティ内に最終皇帝が編成されているかを判定する
+ */
 function hasEmperorInParty() {
   return Boolean(getEmperorCharacter());
 }
 
+/**
+ * 装備名の末尾「・改」を除去し、同系統装備の所持上限共有判定用ベース名を返す
+ */
 function normalizeEquipBaseName(name) {
   return name.replace(/・改$/, "");
 }
 
-function clearAllyActionTimer() {
-  if (allyActionTimer) {
-    clearTimeout(allyActionTimer);
-    allyActionTimer = null;
+/**
+ * 指定キーの進行用タイマーをクリアする
+ */
+function clearTimer(key) {
+  if (timers[key]) {
+    clearTimeout(timers[key]);
+    timers[key] = null;
   }
 }
 
-function clearEnemyChainTimer() {
-  if (enemyChainTimer) {
-    clearTimeout(enemyChainTimer);
-    enemyChainTimer = null;
-  }
-}
-
-function clearDefeatSequenceTimer() {
-  if (defeatSequenceTimer) {
-    clearTimeout(defeatSequenceTimer);
-    defeatSequenceTimer = null;
-  }
-}
-
+/**
+ * バトル進行・撃破演出に使用する全タイマーをクリアする
+ */
 function clearBattleTimers() {
-  clearAllyActionTimer();
-  clearEnemyChainTimer();
-  clearDefeatSequenceTimer();
+  clearTimer("ally");
+  clearTimer("enemy");
+  clearTimer("defeat");
 }
 
+/**
+ * 旧形式の術セット（spellSet）を3系統プロパティ形式へ変換する
+ */
 function convertLegacySpellSet(m) {
   if (m.magicLightDark !== undefined) return m;
   if (m.spellSet === "offense") {
-    return { ...m, magicLightDark: "冥", magicFireWater: "火", magicEarthWind: "風" };
+    return { ...m, magicLightDark: "umbrology", magicFireWater: "pyrology", magicEarthWind: "aerology" };
   }
-  return { ...m, magicLightDark: "天", magicFireWater: "水", magicEarthWind: "地" };
+  return { ...m, magicLightDark: "cosmology", magicFireWater: "hydrology", magicEarthWind: "terrology" };
 }
 
+/**
+ * キャラクターの体力(vit)から初期HP（5刻み・5〜2000）を算出する
+ */
 function getDefaultHpForChar(charId) {
   const char = CHARACTERS.find(c => c.id === charId);
   const vit = char?.vit ?? 15;
@@ -101,18 +289,108 @@ function getDefaultHpForChar(charId) {
   return Math.min(2000, Math.max(5, Math.round(rawHp / 5) * 5));
 }
 
+/**
+ * キャラクターと武器系統に応じた初期スキルレベル（30 または 50）を返す
+ */
+function getDefaultSkillLevelForChar(charId, weaponType) {
+  const char = CHARACTERS.find(c => c.id === charId);
+  if (!char || char.class === "final_emperor" || weaponType === "martial_arts") return 50;
+
+  const lv = char.skills?.[weaponType];
+  if (lv === "±0" || PLUS_MINUS_ZERO_CHAR_IDS.has(charId)) return 50;
+  if (lv === 0) return 30;
+  return 50;
+}
+
+/**
+ * 1ターン目の上野「月影」を受けた際の生存確率（0〜100%）を算出する
+ */
+function getTsukikageSurvivalRate(stats) {
+  const ueno = SEVEN_HEROES_DATA.find(h => h.id === "ueno");
+  const tsukikage = ueno?.actions?.find(a => a.name === "月影");
+  const attackPower = getEnemyAttackPower(ueno, tsukikage);
+
+  if (!tsukikage || !attackPower) return 100;
+
+  let refDef = stats.pDef;
+  if (tsukikage.defType === "magical") {
+    refDef = stats.mDef;
+  } else if (tsukikage.defType === "composite") {
+    refDef = Math.min(stats.pDef, stats.mDef);
+  }
+
+  if (stats.maxHp <= 1) return 0;
+  const baseDamage = (attackPower * 15) / (refDef + 15);
+  const limitFactor = stats.maxHp / baseDamage;
+
+  if (limitFactor <= tsukikage.varianceMin) return 0;
+  if (limitFactor >= tsukikage.varianceMax) return 100;
+
+  const rate = ((limitFactor - tsukikage.varianceMin) / (tsukikage.varianceMax - tsukikage.varianceMin)) * 100;
+  return Math.max(0, Math.min(99.9, Math.round(rate * 10) / 10));
+}
+
+/**
+ * 5×5陣形グリッドのHTML（プレビュー・戦闘中モーダル共通）を生成する
+ */
+function buildFormationGridHtml(slots, items, { isBattle = false } = {}) {
+  let cellsHtml = "";
+  for (let r = 0; r < 5; r++) {
+    for (let c = 0; c < 5; c++) {
+      const isDark = (r + c) % 2 === 1;
+      cellsHtml += `<div class="f-cell ${isDark ? "checker-dark" : "checker-light"}"></div>`;
+    }
+  }
+
+  const markersHtml = slots.map((s, idx) => {
+    const item = items[idx];
+    const name = isBattle ? (item?.name || "") : getSlotDisplayName(item);
+    const opacityStyle = isBattle && item?.isDead ? "opacity: 0.45;" : "";
+    const topPct = (s.row + 0.5) * 20;
+    const leftPct = (s.col + 0.5) * 20;
+    return `
+      <div class="f-marker-wrap" style="top: ${topPct}%; left: ${leftPct}%; ${opacityStyle}">
+        <span class="f-marker">${CIRCLED_NUMS[idx]}</span>
+        <span class="f-assigned-tag">${name.slice(0, 3)}</span>
+      </div>
+    `;
+  }).join("");
+
+  return `<div class="formation-grid-5x5" title="上側が敵陣（前衛）">${cellsHtml}${markersHtml}</div>`;
+}
+
+/**
+ * 編成画面のエラー・警告メッセージ表示欄を最新状態へ更新する
+ */
+function updateSetupValidationDisplay() {
+  const errorBox = document.getElementById("validation-errors");
+  if (!errorBox) return;
+  const { errors, warnings } = validateParty();
+  errorBox.innerHTML = [
+    ...errors.map(e => `<div>❌ ${e}</div>`),
+    ...warnings.map(w => `<div class="warn-text">⚠️ ${w}</div>`)
+  ].join("");
+}
+
+// =========================================================================
+// プリセット適用・PT編成UI・陣形プレビュー
+// =========================================================================
+
+/**
+ * 主軸武器系統に対応する初期プリセットを読み込み、partyConfig と皇帝名を初期化する
+ */
 function applyWeaponPreset(weaponType) {
   const preset = getPresetForWeapon(weaponType);
   if (!preset) return;
   formationSelect.value = preset.formation;
-  sharedEvasions = ["soul_steal", "temptation", "none_ev", "none_ev"];
+  sharedEvasions = ["soulsteal_ev", "temptation", "none_ev", "none_ev"];
   partyConfig = preset.members.map(m => {
     const converted = convertLegacySpellSet(m);
     return {
-      hp: getDefaultHpForChar(converted.charId),
-      skillLevel: 50,
       weapon2Id: "none_weapon",
       ...converted,
+      hp: converted.hp ?? getDefaultHpForChar(converted.charId),
+      skillLevel: converted.skillLevel ?? getDefaultSkillLevelForChar(converted.charId, weaponType),
       evasions: [...sharedEvasions]
     };
   });
@@ -124,261 +402,214 @@ function applyWeaponPreset(weaponType) {
   }
 }
 
-function getEligibleCharacters(weaponType) {
-  if (weaponType === "体術") return CHARACTERS;
-  return CHARACTERS.filter(c => {
-    if (c.class === "皇帝") return true;
-    const lv = c.skills[weaponType] ?? 0;
-    return lv === "±0" || (typeof lv === "number" && (lv >= 1 || lv <= -1));
-  });
+/**
+ * 最終皇帝の編成有無に応じて皇帝名入力欄の表示状態と値を同期する
+ */
+function syncEmperorNameControls(empChar) {
+  if (!emperorNameControl || !emperorNameInput) return;
+  emperorNameControl.style.display = empChar ? "inline-flex" : "none";
+  if (empChar) {
+    if (!customEmperorName) {
+      customEmperorName = getDefaultEmperorName(empChar);
+    }
+    emperorNameInput.value = customEmperorName;
+  }
 }
 
-function renderPartySetup() {
-  const empChar = getEmperorCharacter();
-  if (emperorNameControl && emperorNameInput) {
-    emperorNameControl.style.display = empChar ? "inline-flex" : "none";
-    if (empChar) {
-      if (!customEmperorName) {
-        customEmperorName = getDefaultEmperorName(empChar);
-      }
-      emperorNameInput.value = customEmperorName;
-    }
-  }
-  const empGender = empChar ? (empChar.female ? "female" : "male") : null;
-  const weaponType = weaponTypeSelect.value;
-  const eligibleChars = getEligibleCharacters(weaponType);
-  const nonEmperorEligible = eligibleChars.filter(c => c.class !== "皇帝");
-  const emperors = CHARACTERS.filter(c => c.class === "皇帝");
-  const allowAllEquips = Boolean(allowAllEquipsCheckbox?.checked);
+/**
+ * 主軸武器・皇帝性別・全解放オプションに応じた装備可能アイテム一覧を構築する
+ */
+function getSetupItemPools(weaponType, empGender, allowAllEquips) {
   const canUseItem = (item) => {
     if (item.emperorGender && item.emperorGender !== empGender) return false;
     return allowAllEquips || item.limit !== 0;
   };
+  return {
+    weaponId: WEAPONS.filter(w => w.type === weaponType && canUseItem(w)),
+    weapon2Id: WEAPONS.filter(w => w.id === "none_weapon" || (w.type !== "martial_arts" && canUseItem(w))),
+    shieldId: [...ARMORS.shield, ...(ARMORS.buckler || [])].filter(canUseItem),
+    bodyId: ARMORS.body.filter(canUseItem),
+    headId: ARMORS.head.filter(canUseItem),
+    armId: ARMORS.arm.filter(canUseItem),
+    legId: ARMORS.leg.filter(canUseItem),
+    accId: ARMORS.accessory.filter(canUseItem)
+  };
+}
 
-  const eligibleWeapons = WEAPONS.filter(w => w.type === weaponType && canUseItem(w));
-  const eligibleWeapons2 = WEAPONS.filter(w => w.id === "none_weapon" || (w.type !== "体術" && canUseItem(w)));
-  const eligibleShields = ARMORS.shield.filter(canUseItem);
-  const eligibleBodies = ARMORS.body.filter(canUseItem);
-  const eligibleHeads = ARMORS.head.filter(canUseItem);
-  const eligibleArms = ARMORS.arm.filter(canUseItem);
-  const eligibleLegs = ARMORS.leg.filter(canUseItem);
-  const eligibleAccs = ARMORS.accessory.filter(canUseItem);
-
-  const eligibleClasses = [...new Set(nonEmperorEligible.map(c => c.class))];
-
-
-  // 現在パーティに編成されているクラス一覧を取得
+/**
+ * 他枠で未編成のクラス固有アビリティと選択可能な特殊アビリティの一覧を返す
+ */
+function getSelectableExtraAbilities() {
+  const unlockAllAbilities = Boolean(unlockAllAbilitiesCheckbox?.checked);
   const activeClasses = new Set(
     partyConfig.map(slot => getCharacterForSlot(slot)?.class).filter(Boolean)
   );
-
-  // 編成していないクラスの固有アビリティ ＋ 特殊アビリティを選択肢として構築
-  const selectableAbilities = [
+  return [
     ...Object.entries(CLASS_ABILITIES)
-      .filter(([clsName]) => clsName !== "皇帝" && !activeClasses.has(clsName))
+      .filter(([clsName]) => clsName !== "final_emperor" && !activeClasses.has(clsName))
       .map(([, ab]) => ab),
-    ...SPECIAL_ABILITIES
+    ...SPECIAL_ABILITIES.filter(ab => unlockAllAbilities || ab.selectable)
   ];
+}
 
-  slotsContainer.innerHTML = "";
+/**
+ * スロット内のキャラ・装備・アビリティ・見切り・オートパリイ初期化を整合性のある状態に整える
+ */
+function normalizeSlotSelections(slot, pools, selectableAbilities, nonEmperorEligible, allSelectableChars, slotIndex) {
+  let currentChar = allSelectableChars.find(c => c.id === slot.charId);
+  if (!currentChar) {
+    currentChar = nonEmperorEligible[0];
+    slot.charId = currentChar.id;
+  }
 
-  const hasAnyEmperor = hasEmperorInParty();
-  const labelRows = [
-    "クラス", "キャラ", "武器1", "武器2", "盾", "体防具", "頭防具", "腕防具", "足防具", "装飾", "術系統", "固有アビ",
-    hasAnyEmperor ? "任意アビ1" : "任意アビ",
-    ...(hasAnyEmperor ? ["任意アビ2", "任意アビ3"] : [])
-  ];
-  const labelCol = document.createElement("div");
-  labelCol.className = "member-card label-column";
-  labelCol.innerHTML = `
-    <div class="label-row header-spacer"></div>
-    ${labelRows.map(text => `<div class="label-row">${text}</div>`).join("")}
-  `;
-  slotsContainer.appendChild(labelCol);
-
-  partyConfig.forEach((slot, idx) => {
-    let charOptions = [];
-    let classOptions = [];
-
-    const allSelectableChars = [...emperors, ...nonEmperorEligible];
-    let currentChar = allSelectableChars.find(c => c.id === slot.charId);
-    if (!currentChar) {
-      currentChar = nonEmperorEligible[0];
-      slot.charId = currentChar.id;
-    }
-
-    const isEmperorSlot = currentChar.class === "皇帝";
-    classOptions = ["皇帝", ...eligibleClasses];
-    charOptions = isEmperorSlot
-      ? emperors
-      : nonEmperorEligible.filter(c => c.class === currentChar.class);
-
-    // チェックボックスOFF時などに選択不可装備(limit: 0)を初期値へ戻す（描画・計算の前に実行）
-    if (!eligibleWeapons.some(w => w.id === slot.weaponId) && eligibleWeapons.length > 0) {
-      slot.weaponId = eligibleWeapons[0].id;
-    }
-    if (!eligibleWeapons2.some(w => w.id === slot.weapon2Id)) slot.weapon2Id = "none_weapon";
-    if (!eligibleShields.some(a => a.id === slot.shieldId)) slot.shieldId = "none_shield";
-    if (!eligibleBodies.some(a => a.id === slot.bodyId)) slot.bodyId = "none_body";
-    if (!eligibleHeads.some(a => a.id === slot.headId)) slot.headId = "none_head";
-    if (!eligibleArms.some(a => a.id === slot.armId)) slot.armId = "none_arm";
-    if (!eligibleLegs.some(a => a.id === slot.legId)) slot.legId = "none_leg";
-    if (!eligibleAccs.some(a => a.id === slot.accId)) slot.accId = "none_acc";
-
-    const currentSelectedChar = CHARACTERS.find(c => c.id === slot.charId);
-    const currentClass = currentSelectedChar ? currentSelectedChar.class : classOptions[0];
-    const innateAbility = getInnateAbility(currentSelectedChar);
-    const bodyItem = ARMORS.body.find(b => b.id === slot.bodyId);
-    const isFullBody = Boolean(bodyItem?.isFullBody);
-
-    slot.evasions = [...sharedEvasions];
-
-    // 皇帝は3枠、それ以外は1枠
-    const extraSlotCount = isEmperorSlot ? 3 : 1;
-    while (slot.extraAbilities.length < extraSlotCount) {
-      slot.extraAbilities.push("none_ab");
-    }
-    slot.extraAbilities = slot.extraAbilities.slice(0, extraSlotCount);
-
-    // 編成変更により選択肢から外れたアビリティは未選択へリセット
-    slot.extraAbilities = slot.extraAbilities.map(abId =>
-      abId !== "none_ab" && !selectableAbilities.some(a => a.id === abId) ? "none_ab" : abId
-    );
-
-    // オートパリィ所持時：武器1が剣でなく武器2が未装備ならレオンの剣を自動セット
-    const slotAllAbilities = [innateAbility.id, ...slot.extraAbilities];
-    const hasAutoParry = slotAllAbilities.includes("auto_parry");
-    const wpn1Obj = WEAPONS.find(w => w.id === slot.weaponId);
-    if (hasAutoParry && !slot._autoParryInitialized) {
-      if (wpn1Obj?.type !== "剣" && (!slot.weapon2Id || slot.weapon2Id === "none_weapon")) {
-        slot.weapon2Id = "leon_sword";
-      }
-      slot._autoParryInitialized = true;
-    } else if (!hasAutoParry) {
-      slot._autoParryInitialized = false;
-    }
-
-    const abilitySelectsHtml = slot.extraAbilities.map((abId, abIdx) => `
-      <select data-idx="${idx}" data-field="extraAbility" data-ab-idx="${abIdx}">
-        <option value="none_ab" ${abId === "none_ab" ? "selected" : ""}>なし</option>
-        ${selectableAbilities.map(ab => `<option value="${ab.id}" ${ab.id === abId ? "selected" : ""} title="${ab.desc}">${ab.name}</option>`).join("")}
-      </select>
-    `).join("");
-
-    // 皇帝以外は任意アビ2・3の行の高さを揃えるためのスペーサーを追加
-    const abilitySpacersHtml = (!isEmperorSlot && hasAnyEmperor)
-      ? `<div class="ability-spacer"></div><div class="ability-spacer"></div>`
-      : "";
-
-    const card = document.createElement("div");
-    card.className = "member-card";
-    card.innerHTML = `
-      <strong>配置 ${idx + 1} ${isEmperorSlot ? "(最終皇帝)" : ""}</strong>
-      <select data-idx="${idx}" data-field="classSelect" title="クラス">
-        ${classOptions.map(cls => `<option value="${cls}" ${cls === currentClass ? "selected" : ""}>${cls}</option>`).join("")}
-      </select>
-      <select data-idx="${idx}" data-field="charId" title="キャラ">
-        ${charOptions.map(c => `<option value="${c.id}" ${c.id === slot.charId ? "selected" : ""}>${c.name}</option>`).join("")}
-      </select>
-      <select data-idx="${idx}" data-field="weaponId" title="武器1">
-        ${eligibleWeapons.map(w => `<option value="${w.id}" ${w.id === slot.weaponId ? "selected" : ""}>${w.name} (攻${w.atk})</option>`).join("")}
-      </select>
-      <select data-idx="${idx}" data-field="weapon2Id" title="武器2">
-        ${eligibleWeapons2.map(w => `<option value="${w.id}" ${w.id === slot.weapon2Id ? "selected" : ""}>${w.id === "none_weapon" ? "なし" : `${w.name} (攻${w.atk})`}</option>`).join("")}
-      </select>
-      <select data-idx="${idx}" data-field="shieldId" title="盾">
-        ${eligibleShields.map(a => `<option value="${a.id}" ${a.id === slot.shieldId ? "selected" : ""}>${a.name}</option>`).join("")}
-      </select>
-      <select data-idx="${idx}" data-field="bodyId" title="体防具">
-        ${eligibleBodies.map(a => `<option value="${a.id}" ${a.id === slot.bodyId ? "selected" : ""}>${a.name}</option>`).join("")}
-      </select>
-      <select data-idx="${idx}" data-field="headId" title="頭防具" ${isFullBody ? "disabled" : ""}>
-        ${eligibleHeads.map(a => `<option value="${a.id}" ${a.id === slot.headId ? "selected" : ""}>${a.name}</option>`).join("")}
-      </select>
-      <select data-idx="${idx}" data-field="armId" title="腕防具" ${isFullBody ? "disabled" : ""}>
-        ${eligibleArms.map(a => `<option value="${a.id}" ${a.id === slot.armId ? "selected" : ""}>${a.name}</option>`).join("")}
-      </select>
-      <select data-idx="${idx}" data-field="legId" title="足防具" ${isFullBody ? "disabled" : ""}>
-        ${eligibleLegs.map(a => `<option value="${a.id}" ${a.id === slot.legId ? "selected" : ""}>${a.name}</option>`).join("")}
-      </select>
-      <select data-idx="${idx}" data-field="accId" title="装飾">
-        ${eligibleAccs.map(a => `<option value="${a.id}" ${a.id === slot.accId ? "selected" : ""}>${a.name}</option>`).join("")}
-      </select>
-      <div style="display:flex; gap:4px;">
-          <select data-idx="${idx}" data-field="magicLightDark" title="天/冥">
-            <option value="" ${!slot.magicLightDark ? "selected" : ""}>天/冥なし</option>
-            <option value="天" ${slot.magicLightDark === "天" ? "selected" : ""}>天</option>
-            <option value="冥" ${slot.magicLightDark === "冥" ? "selected" : ""}>冥</option>
-          </select>
-          <select data-idx="${idx}" data-field="magicFireWater" title="火/水">
-            <option value="" ${!slot.magicFireWater ? "selected" : ""}>火/水なし</option>
-            <option value="火" ${slot.magicFireWater === "火" ? "selected" : ""}>火</option>
-            <option value="水" ${slot.magicFireWater === "水" ? "selected" : ""}>水</option>
-          </select>
-          <select data-idx="${idx}" data-field="magicEarthWind" title="地/風">
-            <option value="" ${!slot.magicEarthWind ? "selected" : ""}>地/風なし</option>
-            <option value="地" ${slot.magicEarthWind === "地" ? "selected" : ""}>地</option>
-            <option value="風" ${slot.magicEarthWind === "風" ? "selected" : ""}>風</option>
-          </select>
-        </div>
-      <input type="text" value="${innateAbility.name}" title="${innateAbility.desc}" disabled>
-      ${abilitySelectsHtml}
-      ${abilitySpacersHtml}
-    `;
-    slotsContainer.appendChild(card);
-    if (isEmperorSlot && !slot.customName) {
-      slot.customName = getDefaultEmperorName(currentChar);
-    }
-  });
-
-  const allEquipItems = [
-    ...WEAPONS, ...ARMORS.shield, ...ARMORS.body, ...ARMORS.head, ...ARMORS.arm, ...ARMORS.leg, ...ARMORS.accessory
-  ];
-  const equipFields = ["weaponId", "weapon2Id", "shieldId", "bodyId", "headId", "armId", "legId", "accId"];
-  const noneMap = {
-    weaponId: eligibleWeapons[0]?.id || "martial_arts",
-    weapon2Id: "none_weapon",
-    shieldId: "none_shield",
-    bodyId: "none_body",
-    headId: "none_head",
-    armId: "none_arm",
-    legId: "none_leg",
-    accId: "none_acc"
-  };
-
-  function enforceSharedEquipLimit(changedIdx, changedField, newItemId) {
-    if (!newItemId || newItemId.startsWith("none_")) return;
-    const newItem = allEquipItems.find(i => i.id === newItemId);
-    if (!newItem || newItem.limit === 0 || newItem.limit >= 99) return;
-
-    const targetBaseName = normalizeEquipBaseName(newItem.name);
-
-    // 同一ベース名（・改含む）を装備している全スロットを収集（今回変更したスロットを優先して残す）
-    const equippedRefs = [];
-    let sharedLimit = newItem.limit;
-
-    partyConfig.forEach((s, pIdx) => {
-      equipFields.forEach(f => {
-        const id = s[f];
-        if (!id || id.startsWith("none_")) return;
-        const item = allEquipItems.find(i => i.id === id);
-        if (item && normalizeEquipBaseName(item.name) === targetBaseName) {
-          sharedLimit = Math.max(sharedLimit, item.limit);
-          equippedRefs.push({ pIdx, field: f, isCurrent: pIdx === changedIdx && f === changedField });
-        }
-      });
-    });
-
-    // 上限を超えている分だけ、他メンバー（変更対象以外）の装備を古い順から解除する
-    let excess = equippedRefs.length - sharedLimit;
-    for (const ref of equippedRefs) {
-      if (excess <= 0) break;
-      if (!ref.isCurrent) {
-        partyConfig[ref.pIdx][ref.field] = noneMap[ref.field];
-        excess--;
-      }
+  for (const field of EQUIP_FIELDS) {
+    const pool = pools[field];
+    if (!pool.some(item => item.id === slot[field])) {
+      slot[field] = field === "weaponId"
+        ? (pool[0]?.id || DEFAULT_EQUIP_VALUES.weaponId)
+        : DEFAULT_EQUIP_VALUES[field];
     }
   }
+
+  slot.evasions = [...sharedEvasions];
+
+  const isEmperorSlot = currentChar.class === "final_emperor";
+  const extraSlotCount = isEmperorSlot ? 3 : 1;
+  while (slot.extraAbilities.length < extraSlotCount) {
+    slot.extraAbilities.push("none_ab");
+  }
+  slot.extraAbilities = slot.extraAbilities
+    .slice(0, extraSlotCount)
+    .map(abId => (abId !== "none_ab" && !selectableAbilities.some(a => a.id === abId) ? "none_ab" : abId));
+
+  const innateAbility = getInnateAbility(currentChar);
+  const hasAutoParry = [innateAbility.id, ...slot.extraAbilities].includes("auto_parry");
+  const wpn1Obj = WEAPONS.find(w => w.id === slot.weaponId);
+
+  if (hasAutoParry && !slot._autoParryInitialized) {
+    const isLeonsSwordAlreadyEquipped = partyConfig.some((s, idx) =>
+      idx !== slotIndex && (s.weaponId === "leons_sword" || s.weapon2Id === "leons_sword")
+    );
+    if (
+      !isLeonsSwordAlreadyEquipped &&
+      wpn1Obj?.type !== "sword" &&
+      (!slot.weapon2Id || slot.weapon2Id === "none_weapon")
+    ) {
+      slot.weapon2Id = "leons_sword";
+    }
+    slot._autoParryInitialized = true;
+  } else if (!hasAutoParry) {
+    if (slot._autoParryInitialized && slot.weapon2Id === "leons_sword") {
+      slot.weapon2Id = "none_weapon";
+    }
+    slot._autoParryInitialized = false;
+  }
+
+  return { currentChar, isEmperorSlot, innateAbility };
+}
+
+/**
+ * PTメンバー1枠分の編成カードHTML文字列を生成する
+ */
+function buildMemberCardHtml(slot, idx, {
+  currentChar,
+  isEmperorSlot,
+  innateAbility,
+  pools,
+  classOptions,
+  charOptions,
+  selectableAbilities,
+  hasAnyEmperor
+}) {
+  const bodyItem = ARMORS.body.find(b => b.id === slot.bodyId);
+  const isFullBody = Boolean(bodyItem?.isFullBody);
+
+  const buildSelect = (field, title, optionsHtml, extraAttrs = "") =>
+    `<select data-idx="${idx}" data-field="${field}" title="${title}" ${extraAttrs}>${optionsHtml}</select>`;
+
+  const buildArmorOptions = (list, selectedId) =>
+    list.map(a => `<option value="${a.id}" ${a.id === selectedId ? "selected" : ""}>${a.name}</option>`).join("");
+
+  const abilitySelectsHtml = slot.extraAbilities.map((abId, abIdx) => {
+    const opts = `<option value="none_ab" ${abId === "none_ab" ? "selected" : ""}>なし</option>` +
+      selectableAbilities.map(ab => `<option value="${ab.id}" ${ab.id === abId ? "selected" : ""} title="${ab.desc}">${ab.name}</option>`).join("");
+    return buildSelect("extraAbility", "任意アビ", opts, `data-ab-idx="${abIdx}"`);
+  }).join("");
+
+  const abilitySpacersHtml = (!isEmperorSlot && hasAnyEmperor)
+    ? '<div class="ability-spacer"></div><div class="ability-spacer"></div>'
+    : "";
+
+  const magicSelectsHtml = [
+    buildSelect("magicLightDark", "天/冥", `<option value="" ${!slot.magicLightDark ? "selected" : ""}>天/冥なし</option><option value="cosmology" ${slot.magicLightDark === "cosmology" ? "selected" : ""}>天</option><option value="umbrology" ${slot.magicLightDark === "umbrology" ? "selected" : ""}>冥</option>`),
+    buildSelect("magicFireWater", "火/水", `<option value="" ${!slot.magicFireWater ? "selected" : ""}>火/水なし</option><option value="pyrology" ${slot.magicFireWater === "pyrology" ? "selected" : ""}>火</option><option value="hydrology" ${slot.magicFireWater === "hydrology" ? "selected" : ""}>水</option>`),
+    buildSelect("magicEarthWind", "地/風", `<option value="" ${!slot.magicEarthWind ? "selected" : ""}>地/風なし</option><option value="terrology" ${slot.magicEarthWind === "terrology" ? "selected" : ""}>地</option><option value="aerology" ${slot.magicEarthWind === "aerology" ? "selected" : ""}>風</option>`)
+  ].join("");
+
+  const armorDisabledAttr = isFullBody ? "disabled" : "";
+
+  return [
+    `<strong>配置 ${idx + 1} ${isEmperorSlot ? "(最終皇帝)" : ""}</strong>`,
+    buildSelect("classSelect", "クラス", classOptions.map(cls => `<option value="${cls}" ${cls === currentChar.class ? "selected" : ""}>${getClassLabel(cls)}</option>`).join("")),
+    buildSelect("charId", "キャラ", charOptions.map(c => `<option value="${c.id}" ${c.id === slot.charId ? "selected" : ""}>${c.name}</option>`).join("")),
+    buildSelect("weaponId", "武器1", pools.weaponId.map(w => `<option value="${w.id}" ${w.id === slot.weaponId ? "selected" : ""}>${w.name} (攻${w.atk})</option>`).join("")),
+    buildSelect("weapon2Id", "武器2", pools.weapon2Id.map(w => `<option value="${w.id}" ${w.id === slot.weapon2Id ? "selected" : ""}>${w.id === "none_weapon" ? "なし" : `${w.name} (攻${w.atk})`}</option>`).join("")),
+    buildSelect("shieldId", "盾", buildArmorOptions(pools.shieldId, slot.shieldId)),
+    buildSelect("bodyId", "体防具", buildArmorOptions(pools.bodyId, slot.bodyId)),
+    buildSelect("headId", "頭防具", buildArmorOptions(pools.headId, slot.headId), armorDisabledAttr),
+    buildSelect("armId", "腕防具", buildArmorOptions(pools.armId, slot.armId), armorDisabledAttr),
+    buildSelect("legId", "足防具", buildArmorOptions(pools.legId, slot.legId), armorDisabledAttr),
+    buildSelect("accId", "装飾", buildArmorOptions(pools.accId, slot.accId)),
+    `<div style="display:flex; gap:4px;">${magicSelectsHtml}</div>`,
+    `<input type="text" value="${innateAbility.name}" title="${innateAbility.desc}" disabled>`,
+    abilitySelectsHtml,
+    abilitySpacersHtml
+  ].join("");
+}
+
+/**
+ * 同名（・改含む）限定装備のPT内共有上限を超えた場合に、他の枠の該当装備を外す
+ */
+function enforceSharedEquipLimit(changedIdx, changedField, newItemId, allEquipItems, noneMap) {
+  if (!newItemId || newItemId.startsWith("none_")) return;
+  const newItem = allEquipItems.find(i => i.id === newItemId);
+  if (!newItem || newItem.limit === 0 || newItem.limit >= 99) return;
+
+  const targetBaseName = normalizeEquipBaseName(newItem.name);
+  const equippedRefs = [];
+  let sharedLimit = newItem.limit;
+
+  partyConfig.forEach((s, pIdx) => {
+    EQUIP_FIELDS.forEach(f => {
+      const id = s[f];
+      if (!id || id.startsWith("none_")) return;
+      const item = allEquipItems.find(i => i.id === id);
+      if (item && normalizeEquipBaseName(item.name) === targetBaseName) {
+        sharedLimit = Math.max(sharedLimit, item.limit);
+        equippedRefs.push({ pIdx, field: f, isCurrent: pIdx === changedIdx && f === changedField });
+      }
+    });
+  });
+
+  let excess = equippedRefs.length - sharedLimit;
+  for (const ref of equippedRefs) {
+    if (excess <= 0) break;
+    if (!ref.isCurrent) {
+      partyConfig[ref.pIdx][ref.field] = noneMap[ref.field];
+      excess--;
+    }
+  }
+}
+
+/**
+ * 編成カード内の各セレクトボックス変更イベント（クラス・キャラ・アビ・装備変更）をバインドする
+ */
+function bindPartySetupEvents({ emperors, nonEmperorEligible, weaponType, pools }) {
+  const allEquipItems = getAllEquipItems();
+  const noneMap = {
+    ...DEFAULT_EQUIP_VALUES,
+    weaponId: pools.weaponId[0]?.id || DEFAULT_EQUIP_VALUES.weaponId
+  };
 
   slotsContainer.querySelectorAll("select").forEach(sel => {
     sel.addEventListener("change", (e) => {
@@ -386,19 +617,21 @@ function renderPartySetup() {
       const field = e.target.dataset.field;
       if (field === "classSelect") {
         const selectedClass = e.target.value;
-        const firstInClass = selectedClass === "皇帝"
+        const firstInClass = selectedClass === "final_emperor"
           ? emperors[0]
           : nonEmperorEligible.find(c => c.class === selectedClass);
         if (firstInClass) {
           partyConfig[idx].charId = firstInClass.id;
           partyConfig[idx].hp = getDefaultHpForChar(firstInClass.id);
+          partyConfig[idx].skillLevel = getDefaultSkillLevelForChar(firstInClass.id, weaponType);
         }
       } else if (field === "charId") {
         const prevChar = CHARACTERS.find(c => c.id === partyConfig[idx].charId);
         const nextChar = CHARACTERS.find(c => c.id === e.target.value);
         partyConfig[idx].charId = e.target.value;
         partyConfig[idx].hp = getDefaultHpForChar(e.target.value);
-        if (nextChar?.class === "皇帝") {
+        partyConfig[idx].skillLevel = getDefaultSkillLevelForChar(e.target.value, weaponType);
+        if (nextChar?.class === "final_emperor") {
           const prevDefault = getDefaultEmperorName(prevChar);
           if (!customEmperorName || customEmperorName === prevDefault) {
             customEmperorName = getDefaultEmperorName(nextChar);
@@ -420,10 +653,11 @@ function renderPartySetup() {
         }
       } else {
         partyConfig[idx][field] = e.target.value;
-        if (equipFields.includes(field)) {
-          enforceSharedEquipLimit(idx, field, e.target.value);
+        if (EQUIP_FIELDS.includes(field)) {
+          enforceSharedEquipLimit(idx, field, e.target.value, allEquipItems, noneMap);
         }
       }
+
       if (field === "bodyId") {
         const b = ARMORS.body.find(x => x.id === e.target.value);
         if (b?.isFullBody) {
@@ -435,241 +669,229 @@ function renderPartySetup() {
       renderPartySetup();
     });
   });
+}
+
+/**
+ * PT編成画面全体（ラベル列・5枠カード・陣形プレビュー）を再描画する
+ */
+function renderPartySetup() {
+  const empChar = getEmperorCharacter();
+  syncEmperorNameControls(empChar);
+
+  const empGender = empChar ? (empChar.female ? "female" : "male") : null;
+  const weaponType = weaponTypeSelect.value;
+  const nonEmperorEligible = CHARACTERS.filter(c => c.class !== "final_emperor");
+  const emperors = CHARACTERS.filter(c => c.class === "final_emperor");
+  const allowAllEquips = Boolean(allowAllEquipsCheckbox?.checked);
+
+  const pools = getSetupItemPools(weaponType, empGender, allowAllEquips);
+  const eligibleClasses = [...new Set(nonEmperorEligible.map(c => c.class))];
+  const selectableAbilities = getSelectableExtraAbilities();
+
+  slotsContainer.innerHTML = "";
+
+  const hasAnyEmperor = hasEmperorInParty();
+  const labelRows = [
+    "クラス", "キャラ", "武器1", "武器2", "盾", "体防具", "頭防具", "腕防具", "足防具", "装飾", "術系統", "固有アビ",
+    hasAnyEmperor ? "任意アビ1" : "任意アビ",
+    ...(hasAnyEmperor ? ["任意アビ2", "任意アビ3"] : [])
+  ];
+  const labelCol = document.createElement("div");
+  labelCol.className = "member-card label-column";
+  labelCol.innerHTML = '<div class="label-row header-spacer"></div>' +
+    labelRows.map(text => `<div class="label-row">${text}</div>`).join("");
+  slotsContainer.appendChild(labelCol);
+
+  const allSelectableChars = [...emperors, ...nonEmperorEligible];
+  const classOptions = ["final_emperor", ...eligibleClasses];
+
+  const normalizedResults = partyConfig.map((slot, idx) =>
+    normalizeSlotSelections(
+      slot,
+      pools,
+      selectableAbilities,
+      nonEmperorEligible,
+      allSelectableChars,
+      idx
+    )
+  );
+
+  partyConfig.forEach((slot, idx) => {
+    const { currentChar, isEmperorSlot, innateAbility } = normalizedResults[idx];
+    const charOptions = isEmperorSlot
+      ? emperors
+      : nonEmperorEligible.filter(c => c.class === currentChar.class);
+
+    const card = document.createElement("div");
+    card.className = "member-card";
+    card.innerHTML = buildMemberCardHtml(slot, idx, {
+      currentChar,
+      isEmperorSlot,
+      innateAbility,
+      pools,
+      classOptions,
+      charOptions,
+      selectableAbilities,
+      hasAnyEmperor
+    });
+    slotsContainer.appendChild(card);
+
+    if (isEmperorSlot && !slot.customName) {
+      slot.customName = getDefaultEmperorName(currentChar);
+    }
+  });
+
+  bindPartySetupEvents({ emperors, nonEmperorEligible, weaponType, pools });
   renderFormationPreview();
 }
 
-function renderFormationPreview() {
-  const container = document.getElementById("formation-preview-area");
-  if (!container) return;
+/**
+ * 陣形プレビュー右側のステータス・標的率・陣形効果テーブルHTMLを生成する
+ */
+function buildFormationPreviewTableHtml(formation, memberStatsList, effectiveAggros) {
+  const theadHtml = [
+    "<thead><tr>",
+    "<th>位置</th>",
+    "<th>担当メンバー</th>",
+    '<th class="col-hp">HP</th>',
+    '<th class="col-lv">スキルLv</th>',
+    '<th title="補正後腕力">腕力</th>',
+    '<th title="補正後器用さ">器用</th>',
+    '<th title="補正後魔力">魔力</th>',
+    '<th title="補正後体力">体力</th>',
+    '<th title="補正後素早さ">素早</th>',
+    '<th title="装備性能・陣形補正後の実効ガード率">ガード率</th>',
+    '<th title="体力・陣形補正後の実効物理防御力">物防</th>',
+    '<th title="魔力・陣形補正後の実効術法防御力">術防</th>',
+    '<th title="装備重量・陣形補正後の行動速度">速度</th>',
+    '<th title="アビリティ（狙われ率アップ・挑発の構え発動時）込みの標的率">標的率</th>',
+    '<th class="col-effect">陣形効果</th>',
+    "</tr></thead>"
+  ].join("");
 
-  const formation = FORMATIONS[formationSelect.value] || Object.values(FORMATIONS)[0];
-  const circledNums = ["①", "②", "③", "④", "⑤"];
+  const getStatClass = (curr, base) => (curr > base ? "stat-up" : curr < base ? "stat-down" : "");
 
-  // 5x5 背景マス生成 ＋ 小数座標対応マーカー配置
-  let cellsHtml = "";
-  for (let r = 0; r < 5; r++) {
-    for (let c = 0; c < 5; c++) {
-      const isDark = (r + c) % 2 === 1;
-      cellsHtml += `<div class="f-cell ${isDark ? "checker-dark" : "checker-light"}"></div>`;
-    }
-  }
-
-  const markersHtml = formation.slots.map((s, idx) => {
-    const assignedName = getSlotDisplayName(partyConfig[idx]);
-    const topPct = (s.row + 0.5) * 20;
-    const leftPct = (s.col + 0.5) * 20;
-    return `
-    <div class="f-marker-wrap" style="top: ${topPct}%; left: ${leftPct}%;">
-      <span class="f-marker">${circledNums[idx]}</span>
-      <span class="f-assigned-tag">${assignedName.slice(0, 3)}</span>
-    </div>
-  `;
-  }).join("");
-
-  const gridHtml = `<div class="formation-grid-5x5" title="上側が敵陣（前衛）">${cellsHtml}${markersHtml}</div>`;
-
-  const memberStatsList = formation.slots.map((_, idx) => calcMemberStats(partyConfig[idx], idx));
-
-  // 狙われ率アップ(aggro_up)＋挑発の構え(provoke：発動想定)込みの最終標的率を算出
-  const baseAggros = formation.slots.map(s => s.aggro);
-  const totalBaseAggro = baseAggros.reduce((a, b) => a + b, 0);
-  const aggroMultipliers = memberStatsList.map(st => {
-    const hasAggro = st.abilities.includes("aggro_up");
-    const hasProvoke = st.abilities.includes("provoke");
-    if (hasAggro && hasProvoke) return 0.5 * 0.8;
-    if (hasProvoke) return 0.5;
-    if (hasAggro) return 0.8;
-    return 1.0;
-  });
-  const otherAggroScale = aggroMultipliers.reduce((acc, v) => acc * v, 1);
-
-  const absorbShares = memberStatsList.map(st => {
-    const hasAggro = st.abilities.includes("aggro_up");
-    const hasProvoke = st.abilities.includes("provoke");
-    if (hasAggro && hasProvoke) return 5 / 9;
-    if (hasProvoke) return 0.5;
-    if (hasAggro) return 0.2;
-    return 0;
-  });
-  const totalAbsorbShare = absorbShares.reduce((a, b) => a + b, 0);
-
-  const effectiveAggros = memberStatsList.map((_, i) => {
-    const normBase = totalBaseAggro > 0 ? baseAggros[i] / totalBaseAggro : 1 / formation.slots.length;
-    if (absorbShares[i] > 0) {
-      const otherPool = Math.max(0, 1 - normBase);
-      const absorbed = otherPool * (1 - otherAggroScale) * (absorbShares[i] / totalAbsorbShare);
-      return normBase + absorbed;
-    }
-    return normBase * otherAggroScale;
-  });
-
-  // 右側の配置・標的率・陣形効果・担当メンバー選択テーブル
-  const tableHtml = `
-    <table class="formation-table">
-      <thead>
-        <tr>
-          <th>位置</th>
-          <th>担当メンバー</th>
-          <th class="col-hp">HP</th>
-          <th class="col-lv">スキルLv</th>
-          <th title="補正後腕力">腕力</th>
-          <th title="補正後器用さ">器用</th>
-          <th title="補正後魔力">魔力</th>
-          <th title="補正後体力">体力</th>
-          <th title="補正後素早さ">素早</th>
-          <th title="装備性能・陣形補正後の実効ガード率">ガード率</th>
-          <th>物防</th>
-          <th>術防</th>
-          <th title="装備重量・陣形補正後の行動速度">速度</th>
-          <th title="アビリティ（狙われ率アップ・挑発の構え発動時）込みの標的率">標的率</th>
-          <th>陣形効果</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${formation.slots.map((s, idx) => {
+  const tbodyRowsHtml = formation.slots.map((s, idx) => {
     const memberCfg = partyConfig[idx];
     const hpVal = memberCfg.hp ?? getDefaultHpForChar(memberCfg.charId);
     const lvVal = memberCfg.skillLevel ?? 50;
     const stats = memberStatsList[idx];
-    const getStatClass = (curr, base) => {
-      if (curr > base) return "stat-up";
-      if (curr < base) return "stat-down";
-      return "";
-    };
     const displayBlockRate = stats.effectiveBlockRate <= 1 && stats.effectiveBlockRate > 0
       ? Math.round(stats.effectiveBlockRate * 1000) / 10
       : stats.effectiveBlockRate;
-    const guardClass = getStatClass(stats.effectiveBlockRate, stats.baseBlockRate);
-    const guardText = `${displayBlockRate}%`;
-
     const baseAggroPct = Math.round(s.aggro * 1000) / 10;
     const effAggroPct = Math.round(effectiveAggros[idx] * 1000) / 10;
-    const aggroClass = getStatClass(effAggroPct, baseAggroPct);
-    return `
-          <tr>
-            <td><span class="f-marker" style="display:inline-flex;width:20px;height:20px;font-size:0.75rem;">${circledNums[idx]}</span></td>
-            <td>
-              <select class="formation-assign-select" data-pos-idx="${idx}">
-                ${partyConfig.map((p, pIdx) => {
-      const dispName = getSlotDisplayName(p);
-      return `<option value="${pIdx}" ${pIdx === idx ? "selected" : ""}>枠${pIdx + 1}: ${dispName}</option>`;
-    }).join("")}
-              </select>
-            </td>
-            <td class="col-hp">
-              <input type="number" class="formation-hp-input" data-pos-idx="${idx}" value="${hpVal}" min="5" max="2000" step="5">
-            </td>
-            <td class="col-lv">
-              <input type="number" class="formation-lv-input" data-pos-idx="${idx}" value="${lvVal}" min="1" max="100" step="1">
-            </td>
-            <td><span class="${getStatClass(stats.str, stats.rawStats.str)}">${stats.str}</span></td>
-            <td><span class="${getStatClass(stats.dex, stats.rawStats.dex)}">${stats.dex}</span></td>
-            <td><span class="${getStatClass(stats.mag, stats.rawStats.mag)}">${stats.mag}</span></td>
-            <td><span class="${getStatClass(stats.vit, stats.rawStats.vit)}">${stats.vit}</span></td>
-            <td><span class="${getStatClass(stats.baseSpeed, stats.rawStats.spd)}">${stats.baseSpeed}</span></td>
-            <td title="基礎${Math.round(stats.baseBlockRate * 100)}%${stats.formationShieldBonus ? ` × 陣形(1+${Math.round(stats.formationShieldBonus * 100)}%)` : ""}"><span class="${guardClass}">${guardText}</span></td>
-            <td><span class="${stats.pDef > 50 ? "def-ok" : "def-warn"}">${stats.pDef}</span></td>
-            <td><span class="${stats.mDef > 50 ? "stat-mdef" : "def-warn"}">${stats.mDef}</span></td>
-            <td title="素早さ${stats.baseSpeed} - 重量${stats.equipWeight}${stats.formationSpeedBonus ? ` + 陣形${stats.formationSpeedBonus}` : ""}"><span class="stat-speed">${stats.effectiveSpeed}</span></td>
-            <td title="陣形基本値: ${baseAggroPct}%"><span class="${aggroClass}">${effAggroPct}%</span></td>
-            <td>${s.effectText}</td>
-          </tr>
-        `;
-  }).join("")}
-      </tbody>
-    </table>
-  `;
+    const memberOptions = partyConfig.map((p, pIdx) =>
+      `<option value="${pIdx}" ${pIdx === idx ? "selected" : ""}>枠${pIdx + 1}: ${getSlotDisplayName(p)}</option>`
+    ).join("");
+    const shieldTitle = `基礎${Math.round(stats.baseBlockRate * 100)}%` +
+      (stats.formationShieldBonus ? ` × 陣形(1+${Math.round(stats.formationShieldBonus * 100)}%)` : "");
+    const spdTitle = `素早さ${stats.baseSpeed} - 重量${stats.equipWeight}` +
+      (stats.formationSpeedBonus ? ` + 陣形${stats.formationSpeedBonus}` : "");
 
-  // 全員一括の見切り1〜4（テーブル直下に横並び表示・他枠で選択済みの見切りは非表示）
+    return [
+      "<tr>",
+      `<td><span class="f-marker" style="display:inline-flex;width:20px;height:20px;font-size:0.75rem;">${CIRCLED_NUMS[idx]}</span></td>`,
+      `<td><select class="formation-assign-select" data-pos-idx="${idx}">${memberOptions}</select></td>`,
+      `<td class="col-hp"><input type="number" class="formation-hp-input" data-pos-idx="${idx}" value="${hpVal}" min="5" max="2000" step="5"></td>`,
+      `<td class="col-lv"><input type="number" class="formation-lv-input" data-pos-idx="${idx}" value="${lvVal}" min="1" max="100" step="1"></td>`,
+      `<td><span class="${getStatClass(stats.str, stats.rawStats.str)}">${stats.str}</span></td>`,
+      `<td><span class="${getStatClass(stats.dex, stats.rawStats.dex)}">${stats.dex}</span></td>`,
+      `<td><span class="${getStatClass(stats.mag, stats.rawStats.mag)}">${stats.mag}</span></td>`,
+      `<td><span class="${getStatClass(stats.vit, stats.rawStats.vit)}">${stats.vit}</span></td>`,
+      `<td><span class="${getStatClass(stats.baseSpeed, stats.rawStats.spd)}">${stats.baseSpeed}</span></td>`,
+      `<td title="${shieldTitle}"><span class="${getStatClass(stats.effectiveBlockRate, stats.baseBlockRate)}">${displayBlockRate}%</span></td>`,
+      `<td class="col-def"><span class="${getStatClass(stats.pDef, stats.basePDef)}">${stats.pDef}</span></td>`,
+      `<td class="col-def"><span class="${getStatClass(stats.mDef, stats.baseMDef)}">${stats.mDef}</span></td>`,
+      `<td title="${spdTitle}"><span class="stat-speed">${stats.effectiveSpeed}</span></td>`,
+      `<td title="陣形基本値: ${baseAggroPct}%"><span class="${getStatClass(effAggroPct, baseAggroPct)}">${effAggroPct}%</span></td>`,
+      `<td class="col-effect">${s.effectText}</td>`,
+      "</tr>"
+    ].join("");
+  }).join("");
+
+  return `<table class="formation-table">${theadHtml}<tbody>${tbodyRowsHtml}</tbody></table>`;
+}
+
+/**
+ * 全員一括見切り設定バーのHTMLを生成する
+ */
+function buildSharedEvasionBarHtml() {
   while (sharedEvasions.length < 4) {
     sharedEvasions.push("none_ev");
   }
   sharedEvasions = sharedEvasions.slice(0, 4);
   const selectableEvasions = EVASIONS.filter(ev => ev.selectable);
 
-  const evasionBarHtml = `
-    <div class="shared-evasion-bar">
-      <span class="shared-evasion-title">👁️ 見切り(全員一括)：</span>
-      ${sharedEvasions.map((evId, evIdx) => {
+  const evasionItemsHtml = sharedEvasions.map((evId, evIdx) => {
     const otherSelectedIds = new Set(
       sharedEvasions.filter((id, i) => i !== evIdx && id && id !== "none_ev")
     );
     const optionsForSlot = selectableEvasions.filter(
       ev => ev.id === "none_ev" || ev.id === evId || !otherSelectedIds.has(ev.id)
     );
-    return `
-        <label class="shared-evasion-item">
-          <span>${evIdx + 1}:</span>
-          <select class="shared-evasion-select" data-ev-idx="${evIdx}" title="見切り${evIdx + 1}（全員一括）">
-            ${optionsForSlot.map(ev => `<option value="${ev.id}" ${ev.id === evId ? "selected" : ""}>${ev.name}</option>`).join("")}
-          </select>
-        </label>
-      `;
-  }).join("")}
-    </div>
-  `;
+    const optsHtml = optionsForSlot.map(ev =>
+      `<option value="${ev.id}" ${ev.id === evId ? "selected" : ""}>${ev.name}</option>`
+    ).join("");
+    return `<label class="shared-evasion-item"><span>${evIdx + 1}:</span>` +
+      `<select class="shared-evasion-select" data-ev-idx="${evIdx}" title="見切り${evIdx + 1}（全員一括）">${optsHtml}</select></label>`;
+  }).join("");
 
-  container.innerHTML = `${gridHtml}<div class="formation-right-col">${tableHtml}${evasionBarHtml}</div>`;
+  return `<div class="shared-evasion-bar"><span class="shared-evasion-title">👁️ 見切り(全員一括)：</span>${evasionItemsHtml}</div>`;
+}
 
-  // 配置入れ替えイベント（選択したメンバーと現在の位置のメンバーをスワップ）
+/**
+ * 陣形プレビュー内のメンバー入替・HP/スキルLv入力・見切り一括変更イベントをバインドする
+ */
+function bindFormationPreviewEvents(container) {
   container.querySelectorAll(".formation-assign-select").forEach(sel => {
     sel.addEventListener("change", (e) => {
       const targetPosIdx = Number(e.target.dataset.posIdx);
       const selectedMemberIdx = Number(e.target.value);
       if (targetPosIdx !== selectedMemberIdx) {
-        const temp = partyConfig[targetPosIdx];
-        partyConfig[targetPosIdx] = partyConfig[selectedMemberIdx];
-        partyConfig[selectedMemberIdx] = temp;
+        [partyConfig[targetPosIdx], partyConfig[selectedMemberIdx]] = [partyConfig[selectedMemberIdx], partyConfig[targetPosIdx]];
         renderPartySetup();
       }
     });
   });
 
-  // HP個別変更イベント（5〜2000の範囲に制限）
-  container.querySelectorAll(".formation-hp-input").forEach(inp => {
-    inp.addEventListener("input", (e) => {
-      const posIdx = Number(e.target.dataset.posIdx);
-      let val = Number(e.target.value);
-      if (!Number.isNaN(val) && val > 0) {
-        if (val > 2000) {
-          val = 2000;
-          e.target.value = 2000;
+  const bindClampedNumericInput = (selector, field, { min, max, fallback, onAfter }) => {
+    container.querySelectorAll(selector).forEach(inp => {
+      inp.addEventListener("input", (e) => {
+        const posIdx = Number(e.target.dataset.posIdx);
+        let val = Number(e.target.value);
+        if (!Number.isNaN(val) && val > 0) {
+          if (val > max) {
+            val = max;
+            e.target.value = max;
+          }
+          partyConfig[posIdx][field] = val;
         }
-        partyConfig[posIdx].hp = val;
-      }
+        if (onAfter) onAfter();
+      });
+      inp.addEventListener("change", (e) => {
+        const posIdx = Number(e.target.dataset.posIdx);
+        let val = Number(e.target.value);
+        val = Number.isNaN(val) ? fallback : Math.min(max, Math.max(min, val));
+        e.target.value = val;
+        partyConfig[posIdx][field] = val;
+        if (onAfter) onAfter();
+      });
     });
-    inp.addEventListener("change", (e) => {
-      const posIdx = Number(e.target.dataset.posIdx);
-      let val = Number(e.target.value);
-      val = Number.isNaN(val) ? 500 : Math.min(2000, Math.max(5, val));
-      e.target.value = val;
-      partyConfig[posIdx].hp = val;
-    });
+  };
+
+  bindClampedNumericInput(".formation-hp-input", "hp", {
+    min: 5,
+    max: 2000,
+    fallback: 500,
+    onAfter: updateSetupValidationDisplay
+  });
+  bindClampedNumericInput(".formation-lv-input", "skillLevel", {
+    min: 1,
+    max: 100,
+    fallback: 50
   });
 
-  // スキルレベル個別変更イベント（1〜100の範囲に制限）
-  container.querySelectorAll(".formation-lv-input").forEach(inp => {
-    inp.addEventListener("input", (e) => {
-      const posIdx = Number(e.target.dataset.posIdx);
-      let val = Number(e.target.value);
-      if (!Number.isNaN(val) && val > 0) {
-        if (val > 100) {
-          val = 100;
-          e.target.value = 100;
-        }
-        partyConfig[posIdx].skillLevel = val;
-      }
-    });
-    inp.addEventListener("change", (e) => {
-      const posIdx = Number(e.target.dataset.posIdx);
-      let val = Number(e.target.value);
-      val = Number.isNaN(val) ? 50 : Math.min(100, Math.max(1, val));
-      e.target.value = val;
-      partyConfig[posIdx].skillLevel = val;
-    });
-  });
-
-  // 全員一括見切り変更イベント
   container.querySelectorAll(".shared-evasion-select").forEach(sel => {
     sel.addEventListener("change", (e) => {
       const evIdx = Number(e.target.dataset.evIdx);
@@ -682,76 +904,63 @@ function renderFormationPreview() {
   });
 }
 
-function calcMemberStats(slot, slotIndex) {
-  const char = CHARACTERS.find(c => c.id === slot.charId);
+/**
+ * 陣形プレビューエリア（5×5配置図・ステータス表・全員見切り設定）を描画する
+ */
+function renderFormationPreview() {
+  const container = document.getElementById("formation-preview-area");
+  if (!container) return;
+
+  const formation = FORMATIONS[formationSelect.value] || Object.values(FORMATIONS)[0];
+  const gridHtml = buildFormationGridHtml(formation.slots, partyConfig, { isBattle: false });
+
+  const memberStatsList = formation.slots.map((_, idx) => calcMemberStats(partyConfig[idx], idx));
+  const rawWeights = calculateAggroWeights(memberStatsList, formation.slots, true, { assumeProvokeActive: true });
+  const totalRawWeight = rawWeights.reduce((a, b) => a + b, 0);
+  const effectiveAggros = rawWeights.map(w =>
+    totalRawWeight > 0 ? w / totalRawWeight : 1 / formation.slots.length
+  );
+
+  const tableHtml = buildFormationPreviewTableHtml(formation, memberStatsList, effectiveAggros);
+  const evasionBarHtml = buildSharedEvasionBarHtml();
+
+  container.innerHTML = `${gridHtml}<div class="formation-right-col">${tableHtml}${evasionBarHtml}</div>`;
+  bindFormationPreviewEvents(container);
+  updateSetupValidationDisplay();
+}
+
+// =========================================================================
+// メンバー実効ステータス構築・パーティバリデーション
+// =========================================================================
+
+/**
+ * スロットの装備ID群から武器1/武器2および各防具オブジェクトを解決して返す
+ */
+function collectEquippedItems(slot) {
   const weapon = WEAPONS.find(w => w.id === slot.weaponId);
   const weapon2 = WEAPONS.find(w => w.id === slot.weapon2Id && w.id !== "none_weapon") || null;
-  const shield = ARMORS.shield.find(a => a.id === slot.shieldId);
+  const shield = [...ARMORS.shield, ...(ARMORS.buckler || [])].find(a => a.id === slot.shieldId);
   const body = ARMORS.body.find(a => a.id === slot.bodyId);
   const head = ARMORS.head.find(a => a.id === slot.headId);
   const arm = ARMORS.arm.find(a => a.id === slot.armId);
   const leg = ARMORS.leg.find(a => a.id === slot.legId);
   const acc = ARMORS.accessory.find(a => a.id === slot.accId);
-
-  const armors = [shield, body, head, arm, leg, acc].filter(Boolean);
   const nonShieldArmors = [body, head, arm, leg, acc].filter(Boolean);
-  const innate = getInnateAbility(char);
-  const abilities = [innate.id, ...slot.extraAbilities];
-  const hasEquipUp = abilities.includes("equip_up");
+  const armors = [shield, ...nonShieldArmors].filter(Boolean);
+  return { weapon, weapon2, shield, armors, nonShieldArmors };
+}
 
-  let equipWeight = armors.reduce((s, a) => s + (a.weight || 0), 0);
-  if (abilities.includes("weight_purge")) equipWeight = 0;
-
-  let str = char.str, dex = char.dex, mag = char.mag, spd = char.spd, vit = char.vit ?? 0;
-  for (const a of armors) {
-    if (a.bonus?.str) str += a.bonus.str;
-    if (a.bonus?.dex) dex += a.bonus.dex;
-    if (a.bonus?.mag) mag += a.bonus.mag;
-    if (a.bonus?.spd) spd += a.bonus.spd;
-    if (a.bonus?.vit) vit += a.bonus.vit;
-  }
-
-  // 防御力計算用の能力値（ボス戦限定のジャイアントキラー・全基礎能力+1を反映）
-  const statBonus = abilities.includes("giant_killer") ? 5 : (abilities.includes("all_stats_1") ? 1 : 0);
-  const finalStr = str + statBonus;
-  const finalDex = dex + statBonus;
-  const finalMag = mag + statBonus;
-  const finalSpd = spd + statBonus;
-  const finalVit = vit + statBonus;
-
-  // 装備防御力合計（装備性能アップ時は防具防御力1.1倍）
-  const equipScale = hasEquipUp ? 1.1 : 1.0;
-  const sumPDef = nonShieldArmors.reduce((s, a) => s + (a.pDef || 0), 0);
-  const sumMDef = nonShieldArmors.reduce((s, a) => s + (a.mDef || 0), 0);
-
-  // 最終防御力（体力%・魔力%補正を適用）
-  const pDef = Math.floor(sumPDef * equipScale * (1 + finalVit / 100));
-  const mDef = Math.floor(sumMDef * equipScale * (1 + finalMag / 100));
-
-  const baseHp = Math.min(2000, Math.max(1, Number(slot.hp) || getDefaultHpForChar(slot.charId)));
-  const skillLevel = Math.min(100, Math.max(1, Number(slot.skillLevel) || 50));
-  const maxHp = abilities.includes("max_hp_up") ? Math.floor(baseHp * 1.3) : baseHp;
-  const baseBp = skillLevel * 4;
-  const maxBp = abilities.includes("max_bp_up") ? Math.floor(baseBp * 1.2) : baseBp;
-  const formation = FORMATIONS[formationSelect.value] || Object.values(FORMATIONS)[0];
-  const resistances = [...new Set(armors.flatMap(a => a.resistances || []))];
-  const unlockAllSkills = Boolean(unlockAllSkillsCheckbox?.checked);
-
-  // 武器ごとのスキル生成ヘルパー（weaponSlot: 1 | 2）
-  const buildSkillsForWeapon = (wpn, weaponSlot) => {
+/**
+ * 装備中の武器1/武器2および防具固有技・閃き設定から使用可能な武器技一覧を構築する
+ */
+function buildWeaponSkillList(weapon, weapon2, armors, unlockAllSkills) {
+  const buildForSlot = (wpn, weaponSlot) => {
     if (!wpn) return [];
     const isSecond = weaponSlot === 2;
-    const skillSources = isSecond ? [wpn] : [wpn, ...armors];
     const wpnSkillIds = new Set(
-      skillSources.flatMap(item =>
-        Array.isArray(item?.weaponSkill) ? item.weaponSkill : (item?.weaponSkill ? [item.weaponSkill] : [])
-      )
+      Array.isArray(wpn.weaponSkill) ? wpn.weaponSkill : (wpn.weaponSkill ? [wpn.weaponSkill] : [])
     );
-
-    const canUseNormalSkill = (s) => {
-      if (isSecond) return Boolean(s.allowSecondWeapon);
-      return unlockAllSkills || Boolean(s.playable);
-    };
+    const canUseNormalSkill = (s) => (isSecond ? Boolean(s.allowSecondWeapon) : (unlockAllSkills || Boolean(s.playable)));
 
     const primary = (WEAPON_SKILLS[wpn.type] || [])
       .filter(s => (s.isWeaponSkill ? wpnSkillIds.has(s.id) : canUseNormalSkill(s)))
@@ -766,9 +975,75 @@ function calcMemberStats(slot, slotIndex) {
     return [...primary, ...extra];
   };
 
-  const skills1 = buildSkillsForWeapon(weapon, 1);
-  const skills2 = buildSkillsForWeapon(weapon2, 2);
-  const availableSkills = [...skills1, ...skills2];
+  // 防具固有技（百獣の小手・ヒールのサンダル等）は体術扱いとして抽出
+  const armorSkillIds = new Set(
+    armors.flatMap(item =>
+      Array.isArray(item?.weaponSkill) ? item.weaponSkill : (item?.weaponSkill ? [item.weaponSkill] : [])
+    )
+  );
+  const armorSkills = (WEAPON_SKILLS.martial_arts || [])
+    .filter(s => s.isWeaponSkill && armorSkillIds.has(s.id))
+    .map(s => ({ ...s, skillWeaponType: "martial_arts", weaponSlot: 1, isArmorSkill: true }));
+
+  return [...buildForSlot(weapon, 1), ...buildForSlot(weapon2, 2), ...armorSkills];
+}
+
+/**
+ * 編成スロットからバトル投入・プレビュー表示用のメンバー実効ステータス一式を生成する
+ */
+function calcMemberStats(slot, slotIndex) {
+  const char = CHARACTERS.find(c => c.id === slot.charId);
+  const { weapon, weapon2, shield, armors, nonShieldArmors } = collectEquippedItems(slot);
+  const innate = getInnateAbility(char);
+  const abilities = [innate.id, ...slot.extraAbilities];
+  const hasEquipUp = abilities.includes("gear_performance_boost");
+
+  let equipWeight = armors.reduce((s, a) => s + (a.weight || 0), 0);
+  if (abilities.includes("weight_purge")) equipWeight = 0;
+
+  let str = char.str, dex = char.dex, mag = char.mag, spd = char.spd, vit = char.vit ?? 0;
+  for (const a of armors) {
+    if (a.bonus?.str) str += a.bonus.str;
+    if (a.bonus?.dex) dex += a.bonus.dex;
+    if (a.bonus?.mag) mag += a.bonus.mag;
+    if (a.bonus?.spd) spd += a.bonus.spd;
+    if (a.bonus?.vit) vit += a.bonus.vit;
+  }
+
+  let statBonus = 0;
+  if (abilities.includes("giant_killer")) statBonus += 5;
+  if (abilities.includes("all_stats_1")) statBonus += 1;
+  const finalStr = str + statBonus;
+  const finalDex = dex + statBonus;
+  const finalMag = mag + statBonus;
+  const finalSpd = spd + statBonus;
+  const finalVit = vit + statBonus;
+
+  const formation = FORMATIONS[formationSelect.value] || Object.values(FORMATIONS)[0];
+  const formationSlot = formation.slots[slotIndex];
+  const formationPDefBonus = formationSlot?.pDefBonus ?? formationSlot?.defBonus ?? 0;
+  const formationMDefBonus = formationSlot?.mDefBonus ?? formationSlot?.defBonus ?? 0;
+
+  const equipScale = hasEquipUp ? 1.1 : 1.0;
+  const sumPDef = nonShieldArmors.reduce((s, a) => s + (a.pDef || 0), 0);
+  const sumMDef = nonShieldArmors.reduce((s, a) => s + (a.mDef || 0), 0);
+
+  const equipPDef = Math.floor(sumPDef * equipScale);
+  const equipMDef = Math.floor(sumMDef * equipScale);
+  const basePDef = Math.floor(sumPDef * equipScale * (1 + finalVit / 100));
+  const baseMDef = Math.floor(sumMDef * equipScale * (1 + finalMag / 100));
+  const pDef = Math.floor(basePDef * (1 + formationPDefBonus));
+  const mDef = Math.floor(baseMDef * (1 + formationMDefBonus));
+
+  const baseHp = Math.min(2000, Math.max(1, Number(slot.hp) || getDefaultHpForChar(slot.charId)));
+  const skillLevel = Math.min(100, Math.max(1, Number(slot.skillLevel) || 50));
+  const maxHp = abilities.includes("max_hp_up") ? Math.floor(baseHp * 1.3) : baseHp;
+  const baseBp = skillLevel * 4;
+  const maxBp = abilities.includes("max_bp_up") ? Math.floor(baseBp * 1.2) : baseBp;
+  const resistances = [...new Set(armors.flatMap(a => a.resistances || []))];
+  const unlockAllSkills = Boolean(unlockAllSkillsCheckbox?.checked);
+
+  const availableSkills = buildWeaponSkillList(weapon, weapon2, armors, unlockAllSkills);
 
   const baseBlockRate = shield?.blockRate || 0;
   const shieldBlockRate = hasEquipUp
@@ -810,7 +1085,12 @@ function calcMemberStats(slot, slotIndex) {
     baseBlockRate,
     effectiveBlockRate,
     formationShieldBonus,
-    pDef, mDef,
+    basePDef,
+    baseMDef,
+    pDef,
+    mDef,
+    equipPDef,
+    equipMDef,
     resistances,
     shieldBlockRate,
     shieldIsGarder: Boolean(shield?.fullBlock),
@@ -824,7 +1104,7 @@ function calcMemberStats(slot, slotIndex) {
     weapon2Name: weapon2?.name || "",
     weapon2Broken: false,
     weapon2SkillLevel: 10,
-    hasSword: weapon.type === "剣" || weapon2?.type === "剣",
+    hasSword: weapon.type === "sword" || weapon2?.type === "sword",
     abilities,
     evasions: (slot.evasions || [])
       .map(id => EVASIONS.find(e => e.id === id)?.targetSkill)
@@ -833,7 +1113,8 @@ function calcMemberStats(slot, slotIndex) {
     skills: availableSkills,
     spells: getAvailableSpells(
       [slot.magicLightDark, slot.magicFireWater, slot.magicEarthWind],
-      [weapon, weapon2, ...armors].filter(Boolean)
+      [weapon, weapon2, ...armors].filter(Boolean),
+      Boolean(unlockAllSpellsCheckbox?.checked)
     ),
     potions: 2,
     isDead: false,
@@ -842,39 +1123,59 @@ function calcMemberStats(slot, slotIndex) {
     paralyzeTurns: 0,
     isCharmed: false,
     isConfused: false,
+    isBerserk: false,
     isMarionette: false,
     isPuppetTarget: false,
     isPoisoned: false,
+    isBlinded: false,
     isInvisible: false,
     magicShield: null,
+    hasShadowServant: false,
+    isPhantom: false,
+    phantomHp: 0,
     isDefending: false,
-    isCounterStance: null,
+    counterStance: null,
     actedThisTurn: false,
     usedTwoHandedAttack: false,
     nextFirst: false,
-    strMod: { value: 0, turns: 0, skipDecay: false }, // +5: 腕力バフ, -5: 腕力デバフ
-    spdMod: { value: 0, turns: 0, skipDecay: false }  // +5: 素早さバフ, -5: 素早さデバフ
+    strMod: { value: 0, turns: 0, skipDecay: false },
+    dexMod: { value: 0, turns: 0, skipDecay: false },
+    magMod: { value: 0, turns: 0, skipDecay: false },
+    vitMod: { value: 0, turns: 0, skipDecay: false },
+    ryuumyakuBonus: 0,
+    spdMod: { value: 0, turns: 0, skipDecay: false }
   };
 }
 
+/**
+ * 現在のパーティ編成（クラス重複・アビ重複・見切り重複・限定装備数・皇帝条件・月影警告）を検証する
+ */
 function validateParty() {
   const errors = [];
   const warnings = [];
   const classes = new Set();
   const itemGroups = {};
   const usedExtraAbilities = new Set();
-  const allItems = [
-    ...WEAPONS, ...ARMORS.shield, ...ARMORS.body, ...ARMORS.head, ...ARMORS.arm, ...ARMORS.leg, ...ARMORS.accessory
-  ];
+  const allItems = getAllEquipItems();
+
+  const usedEvasions = new Set();
+  sharedEvasions.forEach(evId => {
+    if (evId && evId !== "none_ev") {
+      if (usedEvasions.has(evId)) {
+        const evObj = EVASIONS.find(e => e.id === evId);
+        errors.push(`見切り「${evObj ? evObj.name : evId}」が重複しています。`);
+      }
+      usedEvasions.add(evId);
+    }
+  });
 
   partyConfig.forEach((slot, idx) => {
     const char = CHARACTERS.find(c => c.id === slot.charId);
     if (classes.has(char.class)) {
-      errors.push(`クラス「${char.class}」が重複しています。`);
+      errors.push(`クラス「${getClassLabel(char.class)}」が重複しています。`);
     }
     classes.add(char.class);
 
-    // 任意アビリティ重複チェック
     slot.extraAbilities.forEach(abId => {
       if (abId && abId !== "none_ab") {
         if (usedExtraAbilities.has(abId)) {
@@ -885,30 +1186,20 @@ function validateParty() {
       }
     });
 
-    // 見切り重複チェック（全員共通）
-    const usedEvasions = new Set();
-    sharedEvasions.forEach(evId => {
-      if (evId && evId !== "none_ev") {
-        if (usedEvasions.has(evId)) {
-          const evObj = EVASIONS.find(e => e.id === evId);
-          errors.push(`見切り「${evObj ? evObj.name : evId}」が重複しています。`);
-        }
-        usedEvasions.add(evId);
-      }
-    });
-
-    // 防御力50以下は警告として扱う（開始ブロックはしない）
     const stats = calcMemberStats(slot, idx);
-    if (stats.pDef <= 50 || stats.mDef <= 50) {
-      warnings.push(`${getSlotDisplayName(slot)}の物理防御(${stats.pDef})または術法防御(${stats.mDef})が50以下です（目安未達）。`);
+    const survivalRate = getTsukikageSurvivalRate(stats);
+    if (survivalRate < 100) {
+      const defeatRate = Math.round((100 - survivalRate) * 10) / 10;
+      const resultText = defeatRate >= 100
+        ? "確実に倒されます。"
+        : `${defeatRate}%の確率で倒されます。`;
+      warnings.push(
+        `${getSlotDisplayName(slot)}のHP(${stats.maxHp})と防御力(物防：${stats.pDef}/術防：${stats.mDef})で月影を受けると${resultText}`
+      );
     }
 
-    const checkEquipIds = [
-      slot.weaponId,
-      slot.weapon2Id,
-      slot.shieldId, slot.bodyId, slot.headId, slot.armId, slot.legId, slot.accId
-    ];
-    checkEquipIds.forEach(id => {
+    EQUIP_FIELDS.forEach(field => {
+      const id = slot[field];
       if (id && !id.startsWith("none_")) {
         const item = allItems.find(i => i.id === id);
         if (item) {
@@ -930,7 +1221,7 @@ function validateParty() {
   }
 
   const empChar = getEmperorCharacter();
-  const emperorCount = partyConfig.filter(slot => getCharacterForSlot(slot)?.class === "皇帝").length;
+  const emperorCount = partyConfig.filter(slot => getCharacterForSlot(slot)?.class === "final_emperor").length;
   if (emperorCount !== 1) {
     errors.push("最終皇帝（男または女）をパーティに1名編成してください。");
   } else if (empChar) {
@@ -949,42 +1240,40 @@ function validateParty() {
   return { errors, warnings };
 }
 
+// =========================================================================
+// バトル進行・画面描画
+// =========================================================================
+
+/**
+ * バリデーション通過後にバトルエンジンを初期化し、戦闘画面へ遷移する
+ */
 function startBattle() {
-  const { errors, warnings } = validateParty();
-  const errorBox = document.getElementById("validation-errors");
+  const { errors } = validateParty();
+  updateSetupValidationDisplay();
+  clearBattleTimers();
 
-  clearAllyActionTimer();
-  clearEnemyChainTimer();
-
-  if (errors.length > 0) {
-    errorBox.innerHTML = [
-      ...errors.map(e => `<div>❌ ${e}</div>`),
-      ...warnings.map(w => `<div class="warn-text">⚠️ ${w}</div>`)
-    ].join("");
-    return;
-  }
-
-  errorBox.innerHTML = warnings.map(w => `<div class="warn-text">⚠️ ${w}</div>`).join("");
+  if (errors.length > 0) return;
 
   const members = partyConfig.map((slot, idx) => calcMemberStats(slot, idx));
   const formation = FORMATIONS[formationSelect.value] || Object.values(FORMATIONS)[0];
   engine = new BattleEngine(members, formation);
-  clearDefeatSequenceTimer();
   defeatSequenceDone = false;
   document.getElementById("setup-view").classList.remove("active");
   document.getElementById("battle-view").classList.add("active");
   stepBattle();
 }
 
+/**
+ * バトルを次の入力待ちまたは演出ステップまで進め、画面を再描画・自動遷移タイマーを設定する
+ */
 function stepBattle() {
-  clearAllyActionTimer();
-  clearEnemyChainTimer();
+  clearTimer("ally");
+  clearTimer("enemy");
 
   currentActiveActor = engine.advanceUntilPlayerOrEnd();
   activeCommandTab = "SKILL";
   renderBattleView();
 
-  // 七英雄の行動中（DECLARE: 宣言ウェイト / RESOLVE: 着弾エフェクト後ウェイト）
   if (engine.status === "ONGOING" && currentActiveActor?.side === "ENEMY") {
     const isAbyssStep = currentActiveActor.forcedSkill === "アビスゲート";
     const isShinagawaAppear = currentActiveActor.id === "shinagawa" && engine.turn === 7;
@@ -996,210 +1285,61 @@ function stepBattle() {
     } else if (isShinagawaAppear) {
       waitMs = currentActiveActor.phase === "DECLARE" ? 700 : 1050;
     }
-    enemyChainTimer = setTimeout(() => {
-      enemyChainTimer = null;
+    timers.enemy = setTimeout(() => {
+      timers.enemy = null;
       stepBattle();
     }, waitMs);
   } else if (engine.status === "ONGOING" && currentActiveActor?.phase === "ALLY_RESOLVE") {
-    // 味方の状態異常行動（麻痺・混乱・魅了・操られ）後のウェイト
-    allyActionTimer = setTimeout(() => {
-      allyActionTimer = null;
+    timers.ally = setTimeout(() => {
+      timers.ally = null;
       stepBattle();
     }, 650);
   }
 }
 
-let allyActionTimer = null;
-
+/**
+ * プレイヤー行動を実行し、解決フェーズの表示ウェイト後に次ステップへ進める
+ */
 function runPlayerActionWithDelay(command) {
-  clearAllyActionTimer();
+  clearTimer("ally");
   const actingActor = currentActiveActor;
   engine.executePlayerAction(actingActor.uid, command);
 
-  // ダメージ・回復ポップアップや行動表示を見せるためのウェイト状態へ移行
   currentActiveActor = { ...actingActor, phase: "ALLY_RESOLVE" };
   renderBattleView();
 
-  allyActionTimer = setTimeout(() => {
-    allyActionTimer = null;
+  timers.ally = setTimeout(() => {
+    timers.ally = null;
     stepBattle();
   }, 650);
 }
 
-function renderBattleView() {
+/**
+ * 陣形ボタン・地相バッジ・アビスゲート状態・弱点・HPバー・連携ゲージを描画する
+ */
+function renderEnemyStatusHud() {
   const formationBtn = document.getElementById("battle-formation-btn");
   if (formationBtn && engine.formation) {
     const activeSuffix = engine.isFormationActive() ? "" : "（崩壊）";
     formationBtn.textContent = "陣形";
     formationBtn.title = `陣形：${engine.formation.name}${activeSuffix}`;
   }
+
   const leylineEl = document.getElementById("leyline-display");
-  const leylineEmojiMap = {
-    weak: "🌑",
-    strong: "🌑",
-    none: "➖"
-  };
-  const leylineTitleMap = {
-    weak: "地相：冥（弱）",
-    strong: "地相：冥（強）",
-    none: "地相：なし"
-  };
+  const leylineEmojiMap = { weak: "🌑", strong: "🌑", none: "➖" };
+  const leylineTitleMap = { weak: "地相：冥（弱）", strong: "地相：冥（強）", none: "地相：なし" };
   leylineEl.textContent = leylineEmojiMap[engine.leyline] || "➖";
   leylineEl.title = leylineTitleMap[engine.leyline] || "地相：なし";
   leylineEl.classList.toggle("active", engine.leyline !== "none");
   leylineEl.classList.toggle("strong", engine.leyline === "strong");
 
-  // 円形レール上の七英雄描画
   const enemyPanel = document.querySelector(".rs2-enemy-panel");
   if (enemyPanel) {
     enemyPanel.classList.toggle("is-abyss-opened", Boolean(engine.isAbyssGateOpened));
   }
-  const railLayer = document.getElementById("rail-heroes-layer");
-  if (railLayer) {
-    const YAMANOTE_ANGLES = {
-      "上野": -35,
-      "池袋": -120,
-      "新大久保": 202,
-      "新宿": 172,
-      "恵比寿": 135,
-      "五反田": 96,
-      "品川": 56
-    };
-    const appearedHeroes = SEVEN_HEROES_DATA.filter(h => engine.appearedHeroIds?.has(h.id));
-    const radiusPct = 36;
 
-    // すでに描画済みの駅IDを管理（リセット時のみクリア）
-    const existingNodes = new Map(
-      Array.from(railLayer.querySelectorAll(".rail-hero-node")).map(el => [el.dataset.heroId, el])
-    );
-
-    // 戦闘開始時などで出現済みリストが空になった場合はDOMをクリア
-    if (appearedHeroes.length === 0 && existingNodes.size > 0) {
-      railLayer.innerHTML = "";
-      existingNodes.clear();
-    }
-
-    appearedHeroes.forEach((h, i) => {
-      const deg = YAMANOTE_ANGLES[h.name] ?? (90 + (360 * i) / appearedHeroes.length);
-      const angle = (deg * Math.PI) / 180;
-      const baseLeft = 50 + radiusPct * Math.cos(angle);
-      const baseTop = 50 + radiusPct * Math.sin(angle);
-      const isActing =
-        currentActiveActor?.side === "ENEMY" &&
-        currentActiveActor?.phase !== "BARRIER_CHANGE" &&
-        currentActiveActor?.id === h.id;
-      const isEnlarged = isActing && (currentActiveActor?.phase === "DECLARE" || currentActiveActor?.phase === "RESOLVE");
-
-      let node = existingNodes.get(h.id);
-      if (!node) {
-        // 初出現時は必ず元の駅位置（1倍）でDOMに追加し、次フレームで中央3倍へアニメーションさせる
-        node = document.createElement("div");
-        node.className = "rail-hero-node";
-        node.dataset.heroId = h.id;
-        node.textContent = h.name;
-        node.style.left = `${baseLeft}%`;
-        node.style.top = `${baseTop}%`;
-        railLayer.appendChild(node);
-
-        if (isEnlarged) {
-          requestAnimationFrame(() => {
-            requestAnimationFrame(() => {
-              node.classList.add("active", "is-enlarged");
-              node.style.left = "50%";
-              node.style.top = "50%";
-            });
-          });
-          return;
-        }
-      }
-
-      node.classList.toggle("active", isActing);
-      node.classList.toggle("is-enlarged", isEnlarged);
-      node.style.left = isEnlarged ? "50%" : `${baseLeft}%`;
-      node.style.top = isEnlarged ? "50%" : `${baseTop}%`;
-    });
-  }
-
-  const railArena = document.getElementById("rail-arena");
-  if (railArena) {
-    railArena.querySelectorAll(".enemy-dmg-popup, .enemy-heal-popup").forEach(el => el.remove());
-    railArena.classList.remove("is-enemy-damaged");
-    if (engine.recentEnemyHit && engine.recentEnemyHit.damage > 0) {
-      void railArena.offsetWidth;
-      railArena.classList.add("is-enemy-damaged");
-      const popup = document.createElement("div");
-      const isHighlight = engine.recentEnemyHit.isWeak || engine.recentEnemyHit.isCritical || engine.recentEnemyHit.isOverdrive;
-      popup.className = `enemy-dmg-popup ${isHighlight ? "is-weak" : ""}`;
-      popup.textContent = engine.recentEnemyHit.damage.toLocaleString();
-      railArena.appendChild(popup);
-    } else if (engine.recentEnemyHeal > 0) {
-      const healPopup = document.createElement("div");
-      healPopup.className = "enemy-heal-popup";
-      healPopup.textContent = `+${engine.recentEnemyHeal.toLocaleString()}`;
-      railArena.appendChild(healPopup);
-    }
-    engine.recentEnemyHit = null;
-    engine.recentEnemyHeal = 0;
-
-    // 七英雄撃破演出（1回目フラッシュ → 1拍 → 2・3回目フラッシュ → 2秒停止 → 5秒かけて粒子化消滅）
-    if (engine.status === "WIN") {
-      if (!railArena.dataset.defeatPlayed) {
-        railArena.dataset.defeatPlayed = "1";
-        defeatSequenceDone = false;
-        railArena.classList.remove("is-enemy-damaged");
-        void railArena.offsetWidth;
-        railArena.classList.add("is-enemy-defeated");
-
-        const particleLayer = document.createElement("div");
-        particleLayer.className = "defeat-particles-layer";
-        const particleCount = 110;
-        for (let i = 0; i < particleCount; i++) {
-          const p = document.createElement("span");
-          p.className = "defeat-particle";
-          const r = Math.sqrt(Math.random()) * 45;
-          const theta = Math.random() * Math.PI * 2;
-          const startX = 50 + r * Math.cos(theta);
-          const startY = 50 + r * Math.sin(theta);
-
-          // 上方向へ舞い上がりつつ四方へ散る軌道
-          const scatterAngle = theta + (Math.random() - 0.5) * 0.8;
-          const dist = 35 + Math.random() * 85;
-          const dx = Math.cos(scatterAngle) * dist;
-          const dy = Math.sin(scatterAngle) * dist - (25 + Math.random() * 35);
-          const size = 2.2 + Math.random() * 4.2;
-
-          // 4.65s〜7.35sの間に発生し、1.4〜1.8sかけて消滅（9.15sまでにすべて霧散）
-          const delay = 4.65 + Math.random() * 2.7;
-          const duration = 1.4 + Math.random() * 0.4;
-
-          p.style.left = `${startX}%`;
-          p.style.top = `${startY}%`;
-          p.style.width = `${size}px`;
-          p.style.height = `${size}px`;
-          p.style.setProperty("--dx", `${dx.toFixed(1)}px`);
-          p.style.setProperty("--dy", `${dy.toFixed(1)}px`);
-          p.style.animationDelay = `${delay.toFixed(2)}s`;
-          p.style.animationDuration = `${duration.toFixed(2)}s`;
-          particleLayer.appendChild(p);
-        }
-        railArena.appendChild(particleLayer);
-
-        // 消滅演出完了後（9.8秒後）に勝利ログ・終了ボタンを解放
-        defeatSequenceTimer = setTimeout(() => {
-          defeatSequenceDone = true;
-          renderBattleView();
-        }, 10200);
-      }
-    } else {
-      clearDefeatSequenceTimer();
-      defeatSequenceDone = false;
-      delete railArena.dataset.defeatPlayed;
-      railArena.classList.remove("is-enemy-defeated");
-      railArena.querySelectorAll(".defeat-particles-layer").forEach(el => el.remove());
-    }
-  }
-
-  document.getElementById("weakness-display").textContent = `Weak：${engine.getWeaknesses().join("・")}`;
+  const weaknessLabels = engine.getWeaknesses().map(w => WEAKNESS_SHORT_LABELS[w] || getAttrLabel(w) || getWeaponLabel(w));
+  document.getElementById("weakness-display").textContent = `Weak：${weaknessLabels.join("・")}`;
   const hpPct = (engine.enemyHp / engine.enemyMaxHp) * 100;
   document.getElementById("enemy-hp-text").textContent = `${engine.enemyHp.toLocaleString()} / ${engine.enemyMaxHp.toLocaleString()}`;
   document.getElementById("enemy-hp-bar").style.width = `${hpPct}%`;
@@ -1217,7 +1357,145 @@ function renderBattleView() {
     ? `最大${availableChain}連携（解放:${unlockedChain}）`
     : `解放上限:${unlockedChain}連携`;
 
-  // タイムライン描画
+  return { availableChain, canOverdrive };
+}
+
+/**
+ * 七英雄円形レール上の出現済みヒーローノード配置と行動中ズーム演出を更新する
+ */
+function renderRailHeroesLayer() {
+  const railLayer = document.getElementById("rail-heroes-layer");
+  if (!railLayer) return;
+
+  const appearedHeroes = SEVEN_HEROES_DATA.filter(h => engine.appearedHeroIds?.has(h.id));
+  const radiusPct = 36;
+  const existingNodes = new Map(
+    Array.from(railLayer.querySelectorAll(".rail-hero-node")).map(el => [el.dataset.heroId, el])
+  );
+
+  if (appearedHeroes.length === 0 && existingNodes.size > 0) {
+    railLayer.innerHTML = "";
+    existingNodes.clear();
+  }
+
+  appearedHeroes.forEach((h, i) => {
+    const deg = YAMANOTE_ANGLES[h.name] ?? (90 + (360 * i) / appearedHeroes.length);
+    const angle = (deg * Math.PI) / 180;
+    const baseLeft = 50 + radiusPct * Math.cos(angle);
+    const baseTop = 50 + radiusPct * Math.sin(angle);
+    const isActing =
+      currentActiveActor?.side === "ENEMY" &&
+      currentActiveActor?.phase !== "BARRIER_CHANGE" &&
+      currentActiveActor?.id === h.id;
+    const isEnlarged = isActing && (currentActiveActor?.phase === "DECLARE" || currentActiveActor?.phase === "RESOLVE");
+
+    let node = existingNodes.get(h.id);
+    if (!node) {
+      node = document.createElement("div");
+      node.className = "rail-hero-node";
+      node.dataset.heroId = h.id;
+      node.textContent = h.name;
+      node.style.left = `${baseLeft}%`;
+      node.style.top = `${baseTop}%`;
+      railLayer.appendChild(node);
+
+      if (isEnlarged) {
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            node.classList.add("active", "is-enlarged");
+            node.style.left = "50%";
+            node.style.top = "50%";
+          });
+        });
+        return;
+      }
+    }
+
+    node.classList.toggle("active", isActing);
+    node.classList.toggle("is-enlarged", isEnlarged);
+    node.style.left = isEnlarged ? "50%" : `${baseLeft}%`;
+    node.style.top = isEnlarged ? "50%" : `${baseTop}%`;
+  });
+}
+
+/**
+ * 敵ダメージ/回復ポップアップおよび撃破時パーティクル演出を更新する
+ */
+function renderRailArenaEffects() {
+  const railArena = document.getElementById("rail-arena");
+  if (!railArena) return;
+
+  railArena.querySelectorAll(".enemy-dmg-popup, .enemy-heal-popup").forEach(el => el.remove());
+  railArena.classList.remove("is-enemy-damaged");
+  if (engine.recentEnemyHit && engine.recentEnemyHit.damage > 0) {
+    void railArena.offsetWidth;
+    railArena.classList.add("is-enemy-damaged");
+    const popup = document.createElement("div");
+    const isHighlight = engine.recentEnemyHit.isWeak || engine.recentEnemyHit.isCritical || engine.recentEnemyHit.isOverdrive;
+    popup.className = `enemy-dmg-popup ${isHighlight ? "is-weak" : ""}`;
+    popup.textContent = engine.recentEnemyHit.damage.toLocaleString();
+    railArena.appendChild(popup);
+  } else if (engine.recentEnemyHeal > 0) {
+    const healPopup = document.createElement("div");
+    healPopup.className = "enemy-heal-popup";
+    healPopup.textContent = `+${engine.recentEnemyHeal.toLocaleString()}`;
+    railArena.appendChild(healPopup);
+  }
+  engine.recentEnemyHit = null;
+  engine.recentEnemyHeal = 0;
+
+  if (engine.status === "WIN") {
+    if (!railArena.dataset.defeatPlayed) {
+      railArena.dataset.defeatPlayed = "1";
+      defeatSequenceDone = false;
+      railArena.classList.remove("is-enemy-damaged");
+      void railArena.offsetWidth;
+      railArena.classList.add("is-enemy-defeated");
+
+      const particleLayer = document.createElement("div");
+      particleLayer.className = "defeat-particles-layer";
+      for (let i = 0; i < 110; i++) {
+        const p = document.createElement("span");
+        p.className = "defeat-particle";
+        const r = Math.sqrt(Math.random()) * 45;
+        const theta = Math.random() * Math.PI * 2;
+        const scatterAngle = theta + (Math.random() - 0.5) * 0.8;
+        const dist = 35 + Math.random() * 85;
+        const size = 2.2 + Math.random() * 4.2;
+        const delay = 4.65 + Math.random() * 2.7;
+        const duration = 1.4 + Math.random() * 0.4;
+
+        p.style.left = `${50 + r * Math.cos(theta)}%`;
+        p.style.top = `${50 + r * Math.sin(theta)}%`;
+        p.style.width = `${size}px`;
+        p.style.height = `${size}px`;
+        p.style.setProperty("--dx", `${(Math.cos(scatterAngle) * dist).toFixed(1)}px`);
+        p.style.setProperty("--dy", `${(Math.sin(scatterAngle) * dist - (25 + Math.random() * 35)).toFixed(1)}px`);
+        p.style.animationDelay = `${delay.toFixed(2)}s`;
+        p.style.animationDuration = `${duration.toFixed(2)}s`;
+        particleLayer.appendChild(p);
+      }
+      railArena.appendChild(particleLayer);
+
+      timers.defeat = setTimeout(() => {
+        timers.defeat = null;
+        defeatSequenceDone = true;
+        renderBattleView();
+      }, 10200);
+    }
+  } else {
+    clearTimer("defeat");
+    defeatSequenceDone = false;
+    delete railArena.dataset.defeatPlayed;
+    railArena.classList.remove("is-enemy-defeated");
+    railArena.querySelectorAll(".defeat-particles-layer").forEach(el => el.remove());
+  }
+}
+
+/**
+ * 画面上部の横並び行動タイムライン（現在ターン・次ターン）を描画する
+ */
+function renderBattleTimeline() {
   const tlContainer = document.getElementById("timeline-container");
   const remainingCurrent = engine.currentTimeline.filter(a => !a.done);
   const nextTurnItems = engine.nextTimeline || [];
@@ -1241,59 +1519,87 @@ function renderBattleView() {
       ? "七英雄（次ターン行動）"
       : (isUnrevealedEnemy ? "？？？" : a.name);
 
-    return `
-      <div class="timeline-card ${a.side === "ALLY" ? "ally" : "enemy"} ${isCurrent ? "current" : ""} ${!isCurrentTurn ? "next-turn" : ""}" data-uid="${a.uid}" title="${tooltip}">
-        <div class="tl-name">${displayName}</div>
-        ${displaySkill}
-      </div>
-    `;
+    return [
+      `<div class="timeline-card ${a.side === "ALLY" ? "ally" : "enemy"} ${isCurrent ? "current" : ""} ${!isCurrentTurn ? "next-turn" : ""}" data-uid="${a.uid}" title="${tooltip}">`,
+      `<div class="tl-name">${displayName}</div>`,
+      displaySkill,
+      "</div>"
+    ].join("");
   };
 
-  tlContainer.innerHTML = `
-    <div class="timeline-turn-badge">T${engine.turn} ▶</div>
-    ${remainingCurrent.map(a => renderTlCard(a, true)).join("")}
-    ${nextTurnItems.length > 0 ? `<div class="timeline-turn-badge next">T${engine.turn + 1} ▶</div>` : ""}
-    ${nextTurnItems.map(a => renderTlCard(a, false)).join("")}
-  `;
+  tlContainer.innerHTML = [
+    `<div class="timeline-turn-badge">T${engine.turn} ▶</div>`,
+    ...remainingCurrent.map(a => renderTlCard(a, true)),
+    nextTurnItems.length > 0 ? `<div class="timeline-turn-badge next">T${engine.turn + 1} ▶</div>` : "",
+    ...nextTurnItems.map(a => renderTlCard(a, false))
+  ].join("");
+}
 
-  // PTカード描画
+/**
+ * 味方メンバーの現在状態・結界・能力バフ/デバフをカード表示用文字列へ整形する
+ */
+function formatMemberStatusText(member, isAlive) {
+  const magicShieldText = (member.magicShield && isAlive)
+    ? (MAGIC_SHIELD_LABELS[member.magicShield.id] || `🔮${member.magicShield.name}`)
+    : "";
+
+  return [
+    member.lp <= 0 ? "🪦死亡" : (member.isDead ? "💀戦闘不能" : ""),
+    (member.hasReviver && isAlive) ? "🔥リヴァイヴァ" : "",
+    magicShieldText,
+    member.isParalyzed ? `⚡麻痺(${member.paralyzeTurns})` : "",
+    member.isCharmed ? "💕魅了" : "",
+    member.isConfused ? "🌀混乱" : "",
+    member.isBerserk ? "💢狂戦士" : "",
+    member.isMarionette ? "🧵操られ" : "",
+    member.isPuppetTarget ? "🎯狙われ" : "",
+    member.isPoisoned ? "🧪毒" : "",
+    member.isBlinded ? "🕶️暗闇" : "",
+    member.isInvisible ? "👻透明" : "",
+    (member.isWraith && isAlive) ? "👻レイス" : "",
+    (member.hasShadowServant && isAlive) ? "👥シャドウサーバント" : "",
+    (member.createdWeapon && isAlive) ? `${member.createdWeapon.icon}${member.createdWeapon.name}` : "",
+    (member.isPhantom && isAlive) ? `💠幻体(${member.phantomHp})` : "",
+    member.counterStance ? `🤺${member.counterStance.skill.name}` : "",
+    (member.ryuumyakuBonus || 0) > 0 ? `🐉竜脈(+${member.ryuumyakuBonus})` : "",
+    (engine.quickTimeTurns > 0 && isAlive) ? `⏱️QT(${engine.quickTimeTurns})` : "",
+    (engine.delayedActions?.some(d => d.memberId === member.id) && isAlive) ? "⏳時間差待機" : "",
+    member.strMod?.value > 0 ? `💪腕力+${member.strMod.value}(${member.strMod.turns})` : "",
+    member.strMod?.value < 0 ? `📉腕力${member.strMod.value}(${member.strMod.turns})` : "",
+    member.dexMod?.value > 0 ? `🏹器用+${member.dexMod.value}(${member.dexMod.turns})` : "",
+    member.magMod?.value > 0 ? `🔮魔力+${member.magMod.value}(${member.magMod.turns})` : "",
+    member.vitMod?.value > 0 ? `🛡️体力+${member.vitMod.value}(${member.vitMod.turns})` : "",
+    member.spdMod?.value > 0 ? `👟素早さ+${member.spdMod.value}(${member.spdMod.turns})` : "",
+    member.spdMod?.value < 0 ? `🐌素早さ${member.spdMod.value}(${member.spdMod.turns})` : ""
+  ].filter(Boolean).join(" ");
+}
+
+/**
+ * 味方カードの見切り一覧HTML（閃き済み強調含む）を生成する
+ */
+function buildMemberEvasionsHtml(member) {
+  if (!member.evasions || member.evasions.length === 0) {
+    return '<div class="b-evasion-empty">なし</div>';
+  }
+  const sparkedSet = new Set(member.sparkedEvasions || []);
+  return member.evasions.map(evSkillKey => {
+    const evObj = EVASIONS.find(e => e.targetSkill === evSkillKey || e.name === evSkillKey);
+    const evLabel = evObj ? evObj.name : evSkillKey;
+    const isSparked = sparkedSet.has(evLabel) || sparkedSet.has(evSkillKey);
+    return `<div class="b-evasion-item ${isSparked ? "sparked" : ""}">${isSparked ? `💡${evLabel}` : evLabel}</div>`;
+  }).join("");
+}
+
+/**
+ * バトル中の味方PT5名ステータスカードおよび被弾/回復/防御ポップアップを描画する
+ */
+function renderBattlePartyCards() {
   const partyContainer = document.getElementById("battle-party-cards");
   partyContainer.innerHTML = engine.party.map(m => {
     const isAlive = !m.isDead && !m.isPetrified;
     const isActing = currentActiveActor?.side === "ALLY" && currentActiveActor?.id === m.id;
-    const MAGIC_SHIELD_LABELS = {
-      fire_wall: "🔥炎の壁",
-      light_wall: "🛡️光の壁",
-      missile_guard: "🌪️ミサイルガード",
-      sword_barrier: "⚔️ソードバリア"
-    };
-    const magicShieldText = (m.magicShield && isAlive)
-      ? (MAGIC_SHIELD_LABELS[m.magicShield.id] || `🔮${m.magicShield.name}`)
-      : "";
-    const statuses = [
-      m.lp <= 0 ? "🪦死亡" : (m.isDead ? "💀戦闘不能" : ""),
-      magicShieldText,
-      m.isParalyzed ? `⚡麻痺(${m.paralyzeTurns})` : "",
-      m.isCharmed ? "💕魅了" : "",
-      m.isConfused ? "🌀混乱" : "",
-      m.isMarionette ? "🧵操られ" : "",
-      m.isPuppetTarget ? "🎯狙われ" : "",
-      m.isPoisoned ? "🧪毒" : "",
-      m.isInvisible ? "👻透明" : "",
-      m.counterStance ? `🤺${m.counterStance.skill.name}` : "",
-      m.strMod?.value > 0 ? `💪腕力+${m.strMod.value}(${m.strMod.turns})` : "",
-      m.strMod?.value < 0 ? `📉腕力${m.strMod.value}(${m.strMod.turns})` : "",
-      m.spdMod?.value > 0 ? `👟素早さ+${m.spdMod.value}(${m.spdMod.turns})` : "",
-      m.spdMod?.value < 0 ? `🐌素早さ${m.spdMod.value}(${m.spdMod.turns})` : ""
-    ].filter(Boolean).join(" ");
-
-    const sparkedSet = new Set(m.sparkedEvasions || []);
-    const evasionItemsHtml = (m.evasions && m.evasions.length > 0)
-      ? m.evasions.map(evName => {
-        const isSparked = sparkedSet.has(evName);
-        return `<div class="b-evasion-item ${isSparked ? "sparked" : ""}">${isSparked ? `💡${evName}` : evName}</div>`;
-      }).join("")
-      : `<div class="b-evasion-empty">なし</div>`;
+    const statuses = formatMemberStatusText(m, isAlive);
+    const evasionItemsHtml = buildMemberEvasionsHtml(m);
 
     const hitsForMember = (engine.recentHits || []).filter(h => h.memberId === m.id);
     const totalHitDmg = hitsForMember.reduce((sum, h) => sum + h.damage, 0);
@@ -1320,27 +1626,53 @@ function renderBattleView() {
     const hpRatio = m.maxHp > 0 ? m.hp / m.maxHp : 0;
     const hpColorClass = hpRatio < 0.25 ? "hp-quarter" : (hpRatio < 0.5 ? "hp-half" : "");
 
-    return `
-      <div class="b-card battle-member-card ${hitClass} ${evadeClass} ${m.isDead ? "dead" : ""} ${isActing ? "is-acting" : ""}">
-        ${popupHtml}
-        <strong class="b-card-name ${hpColorClass}">${m.name}</strong>
-        <span class="stat-line">LP <b>${m.lp}</b></span>
-        <span class="stat-line ${hpColorClass}">HP <b>${m.hp}</b>/${m.maxHp}</span>
-        <span class="stat-line">BP <b>${m.bp}</b>/${m.maxBp}</span>
-        <span class="stat-line">傷薬 ${m.potions}個</span>
-        <div class="b-status-slot">${statuses ? `[${statuses}]` : "&nbsp;"}</div>
-        <div class="b-evasion-box">
-          <div class="b-evasion-title">👁️ 見切り</div>
-          ${evasionItemsHtml}
-        </div>
-      </div>
-    `;
+    return [
+      `<div class="b-card battle-member-card ${hitClass} ${evadeClass} ${m.isDead ? "dead" : ""} ${isActing ? "is-acting" : ""}">`,
+      popupHtml,
+      `<strong class="b-card-name ${hpColorClass}">${m.name}</strong>`,
+      `<span class="stat-line">LP <b>${m.lp}</b></span>`,
+      `<span class="stat-line ${hpColorClass}">HP <b>${m.hp}</b>/${m.maxHp}</span>`,
+      `<span class="stat-line">BP <b>${m.bp}</b>/${m.maxBp}</span>`,
+      `<span class="stat-line">傷薬 ${m.potions}個</span>`,
+      `<div class="b-status-slot">${statuses ? `[${statuses}]` : "&nbsp;"}</div>`,
+      '<div class="b-evasion-box"><div class="b-evasion-title">👁️ 見切り</div>',
+      evasionItemsHtml,
+      "</div></div>"
+    ].join("");
   }).join("");
+
   engine.recentHits = [];
   engine.recentHeals = [];
   engine.recentDefenses = [];
+}
 
-  // コマンドタブ＆リスト描画
+/**
+ * 狂戦士時の通常攻撃ボタンに表示する武器名ラベルを返す
+ */
+function getBasicAttackLabel(member) {
+  const useWeapon1 = member.weaponType !== "none" && member.weaponType !== "martial_arts" && !member.weapon1Broken;
+  const useWeapon2 = !useWeapon1 && member.weapon2Type && member.weapon2Type !== "none" && member.weapon2Type !== "martial_arts" && !member.weapon2Broken;
+  if (useWeapon1) return `通常攻撃（${member.weaponName}）`;
+  if (useWeapon2) return `通常攻撃（${member.weapon2Name}）`;
+  return "パンチ";
+}
+
+/**
+ * 単体補助・回復・道具コマンドに対する味方ターゲットの選択可否と状態タグを返す
+ */
+function evaluateTargetChoice(actorMember, target, { allowDead = false } = {}) {
+  const blockedByInvis = target.isInvisible && target.id !== actorMember.id;
+  const canTarget = !blockedByInvis && !target.isPetrified && target.lp > 0 && (allowDead || !target.isDead);
+  const statusNote = target.lp <= 0
+    ? " [死亡]"
+    : (target.isDead ? " [戦闘不能]" : (blockedByInvis ? " [透明]" : ""));
+  return { canTarget, statusNote };
+}
+
+/**
+ * コマンドウィンドウ（勝敗終了画面・敵/味方演出待ち・技/術/道具/連携選択）を描画する
+ */
+function renderBattleCommandPanel(availableChain, canOverdrive) {
   const promptEl = document.getElementById("active-actor-prompt");
   const tabsContainer = document.getElementById("command-tabs");
   const cmdContainer = document.getElementById("command-buttons");
@@ -1360,237 +1692,279 @@ function renderBattleView() {
     if (engine.status === "WIN" && !defeatSequenceDone) {
       promptEl.textContent = "……";
       if (descBar) descBar.textContent = "";
-    } else {
-      if (engine.status === "WIN") {
-        const now = new Date();
-        const dateStr = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日`;
-        const emperorMember = engine.party.find(m => m.class === "皇帝");
-        const emperorName = emperorMember ? emperorMember.name : customEmperorName;
-        promptEl.classList.add("is-victory");
-        promptEl.innerHTML = `${dateStr}<br>皇帝<br>${emperorName}<br>七英雄との戦いに<br>ピリオドを打つ！`;
-      } else {
-        promptEl.textContent = "💀 敗北…";
-      }
-      if (descBar) descBar.textContent = "戦闘終了";
-      const retryBtn = document.createElement("button");
-      retryBtn.className = "primary-btn";
-      retryBtn.textContent = "編成画面に戻る";
-      retryBtn.onclick = () => {
-        document.getElementById("battle-view").classList.remove("active");
-        document.getElementById("setup-view").classList.add("active");
-      };
-      cmdContainer.appendChild(retryBtn);
+      return;
     }
-  } else if (currentActiveActor?.side === "ENEMY") {
+    if (engine.status === "WIN") {
+      const now = new Date();
+      const dateStr = `${now.getFullYear()}年${now.getMonth() + 1}月${now.getDate()}日`;
+      const emperorMember = engine.party.find(m => m.class === "final_emperor");
+      const emperorName = emperorMember ? emperorMember.name : customEmperorName;
+      promptEl.classList.add("is-victory");
+      promptEl.innerHTML = `${dateStr}<br>皇帝<br>${emperorName}<br>七英雄との戦いに<br>ピリオドを打つ！`;
+    } else {
+      promptEl.textContent = "💀 敗北…";
+    }
+    if (descBar) descBar.textContent = "戦闘終了";
+    const retryBtn = document.createElement("button");
+    retryBtn.className = "primary-btn";
+    retryBtn.textContent = "編成画面に戻る";
+    retryBtn.onclick = () => {
+      document.getElementById("battle-view").classList.remove("active");
+      document.getElementById("setup-view").classList.add("active");
+    };
+    cmdContainer.appendChild(retryBtn);
+    return;
+  }
+
+  if (currentActiveActor?.side === "ENEMY") {
     const enemyActionText = currentActiveActor.phase === "RESOLVE"
       ? (engine.lastEnemyActionLog || engine.pendingEnemyAction?.logText)
       : (engine.pendingEnemyAction?.logText || engine.lastEnemyActionLog);
     promptEl.textContent = `⚠️ ${enemyActionText || `${currentActiveActor.name}の行動中…`}`;
     if (descBar) descBar.textContent = "七英雄の行動を処理しています";
-  } else if (currentActiveActor?.phase === "ALLY_RESOLVE") {
+    return;
+  }
+
+  if (currentActiveActor?.phase === "ALLY_RESOLVE") {
     promptEl.textContent = `▶ ${engine.lastPlayerActionLog || `${currentActiveActor.name}の行動中…`}`;
     if (descBar) descBar.textContent = "味方の行動を処理しています";
-  } else if (currentActiveActor) {
-    const member = engine.party.find(m => m.id === currentActiveActor.id);
-    promptEl.textContent = `▶ ${member.name} の行動（BP: ${member.bp}/${member.maxBp}）`;
+    return;
+  }
 
-    if (!canOverdrive && activeCommandTab === "OVERDRIVE") {
-      activeCommandTab = "SKILL";
-    }
+  if (!currentActiveActor) return;
 
-    const tabs = [
+  const member = engine.party.find(m => m.id === currentActiveActor.id);
+  const addCommandRow = ({ icon, name, costText, descText, disabled = false, isOd = false, onClick, onHover, onLeave }) => {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `rs2-cmd-row ${isOd ? "od-row" : ""}`;
+    btn.disabled = disabled;
+    btn.innerHTML = `<span class="cmd-left"><span class="cmd-icon">${icon}</span>${name}</span> <span class="cmd-right">${costText}</span>`;
+    btn.addEventListener("mouseenter", () => {
+      if (descBar) descBar.textContent = descText || name;
+      if (onHover) onHover();
+    });
+    btn.addEventListener("mouseleave", () => {
+      if (onLeave) onLeave();
+    });
+    btn.onclick = onClick;
+    cmdContainer.appendChild(btn);
+  };
+
+  if (member.isBerserk) {
+    const attackName = getBasicAttackLabel(member);
+    promptEl.textContent = `💢 ${member.name} の行動【狂戦士】（通常攻撃のみ）`;
+    if (descBar) descBar.textContent = "狂戦士状態のため技・術・道具・防御・連携は使用できません";
+    addCommandRow({
+      icon: "💢",
+      name: attackName,
+      costText: "0",
+      descText: `狂戦士状態：${attackName}で攻撃する`,
+      onClick: () => runPlayerActionWithDelay({ type: "BASIC_ATTACK" })
+    });
+    return;
+  }
+
+  promptEl.textContent = `▶ ${member.name} の行動（BP: ${member.bp}/${member.maxBp}）`;
+
+  if (!canOverdrive && activeCommandTab === "OVERDRIVE") {
+    activeCommandTab = "SKILL";
+  }
+
+  if (member.isWraith) {
+    activeCommandTab = "SPELL";
+  }
+
+  const tabs = member.isWraith
+    ? [{ id: "SPELL", label: "術" }]
+    : [
       { id: "SKILL", label: "技" },
       { id: "SPELL", label: "術" },
       { id: "ITEM", label: "道具" },
       ...(canOverdrive ? [{ id: "OVERDRIVE", label: "連携", isOverdrive: true }] : [])
     ];
 
-    tabs.forEach(tab => {
-      const tBtn = document.createElement("button");
-      tBtn.type = "button";
-      tBtn.className = `rs2-tab-btn ${tab.isOverdrive ? "tab-overdrive" : ""} ${activeCommandTab === tab.id ? "active" : ""}`;
-      tBtn.textContent = tab.label;
-      tBtn.onclick = () => {
-        activeCommandTab = tab.id;
-        clearOdPreview();
-        renderBattleView();
-      };
-      tabsContainer.appendChild(tBtn);
-    });
-    const addCommandRow = ({ icon, name, costText, descText, disabled = false, isOd = false, onClick, onHover, onLeave }) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = `rs2-cmd-row ${isOd ? "od-row" : ""}`;
-      btn.disabled = disabled;
-      btn.innerHTML = `<span class="cmd-left"><span class="cmd-icon">${icon}</span>${name}</span> <span class="cmd-right">${costText}</span>`;
-      btn.addEventListener("mouseenter", () => {
-        if (descBar) descBar.textContent = descText || name;
-        if (onHover) onHover();
-      });
-      btn.addEventListener("mouseleave", () => {
-        if (onLeave) onLeave();
-      });
-      btn.onclick = onClick;
-      cmdContainer.appendChild(btn);
+  tabs.forEach(tab => {
+    const tBtn = document.createElement("button");
+    tBtn.type = "button";
+    tBtn.className = `rs2-tab-btn ${tab.isOverdrive ? "tab-overdrive" : ""} ${activeCommandTab === tab.id ? "active" : ""}`;
+    tBtn.textContent = tab.label;
+    tBtn.onclick = () => {
+      activeCommandTab = tab.id;
+      clearOdPreview();
+      renderBattleView();
     };
+    tabsContainer.appendChild(tBtn);
+  });
 
-    const renderTargetSelector = (headerText, filterFn, onSelect) => {
-      promptEl.textContent = headerText;
-      cmdContainer.innerHTML = "";
-      if (descBar) descBar.textContent = "対象を選択してください";
-      engine.party.forEach(t => {
-        const { canTarget, statusNote } = filterFn(t);
-        addCommandRow({
-          icon: "🎯",
-          name: `${t.name}${statusNote}`,
-          costText: `HP ${t.hp}/${t.maxHp}`,
-          descText: `${t.name}（LP:${t.lp} / HP:${t.hp}/${t.maxHp}）`,
-          disabled: !canTarget,
-          onClick: () => onSelect(t)
-        });
-      });
+  const renderTargetSelector = (headerText, allowDead, onSelect) => {
+    promptEl.textContent = headerText;
+    cmdContainer.innerHTML = "";
+    if (descBar) descBar.textContent = "対象を選択してください";
+    engine.party.forEach(t => {
+      const { canTarget, statusNote } = evaluateTargetChoice(member, t, { allowDead });
       addCommandRow({
-        icon: "↩",
-        name: "戻る",
-        costText: "",
-        descText: "コマンド選択に戻る",
-        onClick: () => renderBattleView()
+        icon: "🎯",
+        name: `${t.name}${statusNote}`,
+        costText: `HP ${t.hp}/${t.maxHp}`,
+        descText: `${t.name}（LP:${t.lp} / HP:${t.hp}/${t.maxHp}）`,
+        disabled: !canTarget,
+        onClick: () => onSelect(t)
       });
-    };
+    });
+    addCommandRow({
+      icon: "↩",
+      name: "戻る",
+      costText: "",
+      descText: "コマンド選択に戻る",
+      onClick: () => renderBattleView()
+    });
+  };
 
-    if (activeCommandTab === "SKILL") {
-      if (descBar) descBar.textContent = "使用する武器技を選択（右端は消費BP）";
-      member.skills.forEach(skill => {
-        const isWeaponBroken = skill.weaponSlot === 2 ? member.weapon2Broken : member.weapon1Broken;
-        const wType = skill.skillWeaponType || (skill.weaponSlot === 2 ? member.weapon2Type : member.weaponType);
-        const attrLabel = skill.attr ? `${wType}・${skill.attr}` : wType;
-        const countStr = (skill.count || 1) > 1 ? `×${skill.count}` : "";
-        const slotTag = skill.weaponSlot === 2 ? "[第二武器/Lv10]" : "";
-        const desc = isWeaponBroken
-          ? `【破損】武器が破損しているため使用できません`
-          : `【${attrLabel}】${slotTag}威力:${skill.power}${countStr} / 消費BP:${skill.bp}`;
-        addCommandRow({
-          icon: skill.weaponSlot === 2 ? "🗡️" : "⚔️",
-          name: isWeaponBroken ? `${skill.name}（破損）` : skill.name,
-          costText: `${skill.bp}`,
-          descText: desc,
-          disabled: isWeaponBroken || member.bp < skill.bp,
-          onClick: () => {
+  if (activeCommandTab === "SKILL") {
+    if (descBar) descBar.textContent = "使用する武器技を選択（右端は消費BP）";
+    const allCommandSkills = [
+      ...member.skills,
+      ...(member.createdWeapon?.skills || [])
+    ];
+    allCommandSkills.forEach(skill => {
+      const actualBp = engine.getSkillBpCost(member, skill);
+      const isWeaponBroken = !skill.isCreatedWeaponSkill && (skill.weaponSlot === 2 ? member.weapon2Broken : member.weapon1Broken);
+      const wType = skill.createdWeaponType || skill.skillWeaponType || (skill.weaponSlot === 2 ? member.weapon2Type : member.weaponType);
+      const wTypeLabel = getWeaponLabel(wType);
+      const attrLabel = skill.attr ? `${wTypeLabel}・${getAttrLabel(skill.attr)}` : wTypeLabel;
+      const countStr = (skill.count || 1) > 1 ? `×${skill.count}` : "";
+      const slotTag = skill.isCreatedWeaponSkill
+        ? `[${member.createdWeapon.name}]`
+        : (skill.weaponSlot === 2 ? "[第二武器/Lv10]" : "");
+      const desc = isWeaponBroken
+        ? "【破損】武器が破損しているため使用できません"
+        : `【${attrLabel}】${slotTag}威力:${skill.power}${countStr} / 消費BP:${actualBp}`;
+      addCommandRow({
+        icon: skill.weaponSlot === 2 ? "🗡️" : "⚔️",
+        name: isWeaponBroken ? `${skill.name}（破損）` : skill.name,
+        costText: `${actualBp}`,
+        descText: desc,
+        disabled: isWeaponBroken || member.bp < actualBp,
+        onClick: () => {
+          if (skill.buff) {
+            renderTargetSelector(
+              `✨ ${member.name}の${skill.name}：対象を選択`,
+              false,
+              (t) => runPlayerActionWithDelay({ type: "SKILL", skill, targetId: t.id })
+            );
+          } else {
             runPlayerActionWithDelay({ type: "SKILL", skill });
           }
-        });
-      });
-      addCommandRow({
-        icon: "🛡️",
-        name: "防御",
-        costText: "0",
-        descText: "ターン終了まで防御力を2倍にして受けるダメージを軽減する",
-        onClick: () => {
-          runPlayerActionWithDelay({ type: "DEFEND" });
         }
       });
-    } else if (activeCommandTab === "SPELL") {
-      if (descBar) descBar.textContent = "使用する術を選択（右端は消費BP）";
-      if (member.spells.length === 0) {
-        if (descBar) descBar.textContent = "使用可能な術がありません";
-      }
-      member.spells.forEach(spell => {
-        const attrText = spell.attrs ? spell.attrs.join("・") : spell.attr;
-        const powerText = spell.power > 0 ? `威力:${spell.power} / ` : "";
-        const desc = `【${attrText}】${powerText}消費BP:${spell.bp}`;
-        addCommandRow({
-          icon: "✨",
-          name: spell.name,
-          costText: `${spell.bp}`,
-          descText: desc,
-          disabled: member.bp < spell.bp,
-          onClick: () => {
-            if (spell.type === "buff_str" || spell.type === "magic_heal" || spell.type === "buff_stealth") {
-              renderTargetSelector(
-                `✨ ${member.name}の${spell.name}：対象を選択`,
-                (t) => {
-                  const blockedByInvis = t.isInvisible && t.id !== member.id;
-                  const canTarget = !blockedByInvis && (spell.type === "magic_heal"
-                    ? (!t.isPetrified && t.lp > 0)
-                    : (!t.isDead && !t.isPetrified && t.lp > 0));
-                  const statusNote = t.lp <= 0 ? " [死亡]" : (t.isDead ? " [戦闘不能]" : (blockedByInvis ? " [透明]" : ""));
-                  return { canTarget, statusNote };
-                },
-                (t) => {
-                  runPlayerActionWithDelay({ type: "SPELL", spell, targetId: t.id });
-                }
-              );
-            } else {
-              runPlayerActionWithDelay({ type: "SPELL", spell });
-            }
-          }
-        });
-      });
-    } else if (activeCommandTab === "ITEM") {
-      const isAoePotion = member.abilities.includes("aoe_potion");
-      const healVal = member.abilities.includes("herb_knowledge") ? 2500 : 500;
-      if (descBar) descBar.textContent = `最高傷薬：HPを${healVal}回復（戦闘不能も回復）`;
+    });
+    addCommandRow({
+      icon: "🛡️",
+      name: "防御",
+      costText: "0",
+      descText: "ターン終了まで防御力を2倍にして受けるダメージを軽減する",
+      onClick: () => runPlayerActionWithDelay({ type: "DEFEND" })
+    });
+  } else if (activeCommandTab === "SPELL") {
+    if (descBar) {
+      descBar.textContent = member.spells.length === 0
+        ? "使用可能な術がありません"
+        : "使用する術を選択（右端は消費BP）";
+    }
+    const SINGLE_TARGET_SPELL_TYPES = new Set([
+      "buff_str", "buff_revive", "buff_water_dance", "buff_air_screen",
+      "buff_shield_kongou", "magic_heal", "magic_cure", "buff_stealth"
+    ]);
+    member.spells.forEach(spell => {
+      const actualBp = engine.getSpellBpCost(member, spell);
+      const attrText = spell.attrs
+        ? spell.attrs.map(a => getAttrLabel(a)).join("・")
+        : getAttrLabel(spell.attr);
+      const isHealType = spell.type === "magic_heal" || spell.type === "magic_heal_all";
+      const powerLabel = isHealType ? "効果" : "威力";
+      const powerText = spell.power > 0 ? `${powerLabel}:${spell.power} / ` : "";
+      const desc = `【${attrText}】${powerText}消費BP:${actualBp}`;
+      const needsSingleTarget = SINGLE_TARGET_SPELL_TYPES.has(spell.type);
+      const lacksLp = (spell.lpCost || 0) > 0 && !member.abilities.includes("immortal") && member.lp <= spell.lpCost;
       addCommandRow({
-        icon: "🧪",
-        name: isAoePotion ? "最高傷薬（全体化）" : "最高傷薬",
-        costText: `残 ${member.potions}`,
-        descText: isAoePotion ? `味方全体のHPを${healVal}回復` : `味方単体のHPを${healVal}回復`,
-        disabled: member.potions <= 0,
+        icon: "✨",
+        name: spell.name,
+        costText: `${actualBp}`,
+        descText: desc,
+        disabled: member.bp < actualBp || lacksLp,
         onClick: () => {
-          if (isAoePotion) {
-            runPlayerActionWithDelay({ type: "POTION" });
-          } else {
+          if (needsSingleTarget) {
             renderTargetSelector(
-              `🧪 ${member.name}の最高傷薬：対象を選択`,
-              (t) => {
-                const blockedByInvis = t.isInvisible && t.id !== member.id;
-                const canTarget = !blockedByInvis && t.lp > 0 && !t.isPetrified;
-                const statusNote = t.isDead ? " [戦闘不能]" : (blockedByInvis ? " [透明]" : "");
-                return { canTarget, statusNote };
-              },
-              (t) => {
-                runPlayerActionWithDelay({ type: "POTION", targetId: t.id });
-              }
+              `✨ ${member.name}の${spell.name}：対象を選択`,
+              spell.type === "magic_heal",
+              (t) => runPlayerActionWithDelay({ type: "SPELL", spell, targetId: t.id })
             );
+          } else {
+            runPlayerActionWithDelay({ type: "SPELL", spell });
           }
         }
       });
-    } else if (activeCommandTab === "OVERDRIVE" && canOverdrive) {
-      const availableAllies = engine.getAvailableOverdriveAllies();
-      if (descBar) descBar.textContent = "ホバーでタイムラインの参加メンバーを確認、クリックで連携発動";
-      for (let count = 2; count <= availableChain; count++) {
-        const previewMembers = availableAllies.slice(0, count);
-        const previewUids = new Set(previewMembers.map(a => a.uid));
-        const chainNames = previewMembers.map(a => a.name).join(" → ");
-        addCommandRow({
-          icon: "⚡",
-          name: `${count}連携発動`,
-          costText: "OD 100%",
-          descText: `参加順: ${chainNames}`,
-          isOd: true,
-          onHover: () => {
-            document.querySelectorAll("#timeline-container .timeline-card").forEach(card => {
-              if (previewUids.has(card.dataset.uid)) {
-                card.classList.add("od-preview");
-              }
-            });
-          },
-          onLeave: clearOdPreview,
-          onClick: () => {
-            clearOdPreview();
-            runPlayerActionWithDelay({ type: "OVERDRIVE", chainCount: count });
-          }
-        });
+    });
+  } else if (activeCommandTab === "ITEM") {
+    const isAoePotion = member.abilities.includes("aoe_healing");
+    const healVal = member.abilities.includes("herbal_knowledge") ? 2500 : 500;
+    addCommandRow({
+      icon: "🧪",
+      name: isAoePotion ? "最高傷薬（全体化）" : "最高傷薬",
+      costText: `残 ${member.potions}`,
+      descText: isAoePotion ? `味方全体のHPを${healVal}回復` : `味方単体のHPを${healVal}回復`,
+      disabled: member.potions <= 0,
+      onClick: () => {
+        if (isAoePotion) {
+          runPlayerActionWithDelay({ type: "POTION" });
+        } else {
+          renderTargetSelector(
+            `🧪 ${member.name}の最高傷薬：対象を選択`,
+            true,
+            (t) => runPlayerActionWithDelay({ type: "POTION", targetId: t.id })
+          );
+        }
       }
+    });
+  } else if (activeCommandTab === "OVERDRIVE" && canOverdrive) {
+    const availableAllies = engine.getAvailableOverdriveAllies();
+    if (descBar) descBar.textContent = "ホバーでタイムラインの参加メンバーを確認、クリックで連携発動";
+    for (let count = 2; count <= availableChain; count++) {
+      const previewMembers = availableAllies.slice(0, count);
+      const previewUids = new Set(previewMembers.map(a => a.uid));
+      const chainNames = previewMembers.map(a => a.name).join(" → ");
+      addCommandRow({
+        icon: "⚡",
+        name: `${count}連携発動`,
+        costText: "OD 100%",
+        descText: `参加順: ${chainNames}`,
+        isOd: true,
+        onHover: () => {
+          document.querySelectorAll("#timeline-container .timeline-card").forEach(card => {
+            if (previewUids.has(card.dataset.uid)) {
+              card.classList.add("od-preview");
+            }
+          });
+        },
+        onLeave: clearOdPreview,
+        onClick: () => {
+          clearOdPreview();
+          runPlayerActionWithDelay({ type: "OVERDRIVE", chainCount: count });
+        }
+      });
     }
   }
+}
 
-  // ログ描画（勝利時は消滅演出完了後に勝利ログを表示）
+/**
+ * バトルログ一覧を描画し、最下部へ自動スクロールする
+ */
+function renderBattleLogBox() {
   const logBox = document.getElementById("battle-log");
   const visibleLogs = (engine.status === "WIN" && !defeatSequenceDone)
     ? engine.logs.filter(l => !/(撃破|勝利|討伐|倒した|ピリオド)/.test(l))
     : engine.logs;
-
   logBox.innerHTML = visibleLogs.map(l => {
     const isTurnHeader = /^\d+ターン目$/.test(l);
     return `<p class="${isTurnHeader ? "log-turn-divider" : ""}">${l}</p>`;
@@ -1598,6 +1972,22 @@ function renderBattleView() {
   logBox.scrollTop = logBox.scrollHeight;
 }
 
+/**
+ * バトル画面全体の表示（敵HUD・タイムライン・PTカード・コマンド・ログ）を最新化する
+ */
+function renderBattleView() {
+  const { availableChain, canOverdrive } = renderEnemyStatusHud();
+  renderRailHeroesLayer();
+  renderRailArenaEffects();
+  renderBattleTimeline();
+  renderBattlePartyCards();
+  renderBattleCommandPanel(availableChain, canOverdrive);
+  renderBattleLogBox();
+}
+
+/**
+ * 戦闘中の陣形確認モーダルを開き、現在の配置図と各メンバー状態を表示する
+ */
 function openBattleFormationModal() {
   if (!engine || !engine.formation) return;
   const modal = document.getElementById("formation-modal");
@@ -1606,64 +1996,192 @@ function openBattleFormationModal() {
   if (!modal || !container) return;
 
   const isActive = engine.isFormationActive();
-  titleEl.innerHTML = `現在の陣形：${engine.formation.name}${isActive ? "" : ` <span class="stat-down">（※戦闘不能・石化により陣形効果無効）</span>`}`;
+  titleEl.innerHTML = `現在の陣形：${engine.formation.name}` +
+    (isActive ? "" : ' <span class="stat-down">（※戦闘不能・石化により陣形効果無効）</span>');
 
-  const circledNums = ["①", "②", "③", "④", "⑤"];
-  let cellsHtml = "";
-  for (let r = 0; r < 5; r++) {
-    for (let c = 0; c < 5; c++) {
-      const isDark = (r + c) % 2 === 1;
-      cellsHtml += `<div class="f-cell ${isDark ? "checker-dark" : "checker-light"}"></div>`;
-    }
-  }
+  const gridHtml = buildFormationGridHtml(engine.formation.slots, engine.party, { isBattle: true });
 
-  const markersHtml = engine.formation.slots.map((s, idx) => {
-    const m = engine.party[idx];
-    const topPct = (s.row + 0.5) * 20;
-    const leftPct = (s.col + 0.5) * 20;
-    return `
-      <div class="f-marker-wrap" style="top: ${topPct}%; left: ${leftPct}%; opacity: ${m?.isDead ? 0.45 : 1};">
-        <span class="f-marker">${circledNums[idx]}</span>
-        <span class="f-assigned-tag">${m ? m.name.slice(0, 3) : ""}</span>
-      </div>
-    `;
-  }).join("");
-
-  const gridHtml = `<div class="formation-grid-5x5" title="上側が敵陣（前衛）">${cellsHtml}${markersHtml}</div>`;
-
-  const tableHtml = `
-    <table class="formation-table">
-      <thead>
-        <tr>
-          <th>位置</th>
-          <th>メンバー</th>
-          <th>状態</th>
-          <th>標的率</th>
-          <th>陣形効果</th>
-        </tr>
-      </thead>
-      <tbody>
-        ${engine.formation.slots.map((s, idx) => {
+  const tbodyRows = engine.formation.slots.map((s, idx) => {
     const m = engine.party[idx];
     const stateText = !m ? "-" : (m.lp <= 0 ? "死亡" : (m.isDead ? "戦闘不能" : "生存"));
     const stateClass = (!m || m.isDead || m.lp <= 0) ? "stat-down" : "def-ok";
-    return `
-            <tr>
-              <td><span class="f-marker" style="display:inline-flex;width:20px;height:20px;font-size:0.75rem;">${circledNums[idx]}</span></td>
-              <td>${m ? m.name : "-"}</td>
-              <td><span class="${stateClass}">${stateText}</span></td>
-              <td>${isActive ? `${Math.round(s.aggro * 100)}%` : `<span class="def-warn">均等</span>`}</td>
-              <td>${isActive ? (s.effectText || "なし") : `<span class="stat-down">無効</span>`}</td>
-            </tr>
-          `;
-  }).join("")}
-      </tbody>
-    </table>
-  `;
+    const aggroCell = isActive ? `${Math.round(s.aggro * 100)}%` : '<span class="def-warn">均等</span>';
+    const effectCell = isActive ? (s.effectText || "なし") : '<span class="stat-down">無効</span>';
+    return [
+      "<tr>",
+      `<td><span class="f-marker" style="display:inline-flex;width:20px;height:20px;font-size:0.75rem;">${CIRCLED_NUMS[idx]}</span></td>`,
+      `<td>${m ? m.name : "-"}</td>`,
+      `<td><span class="${stateClass}">${stateText}</span></td>`,
+      `<td>${aggroCell}</td>`,
+      `<td>${effectCell}</td>`,
+      "</tr>"
+    ].join("");
+  }).join("");
+
+  const tableHtml = '<table class="formation-table">' +
+    "<thead><tr><th>位置</th><th>メンバー</th><th>状態</th><th>標的率</th><th>陣形効果</th></tr></thead>" +
+    `<tbody>${tbodyRows}</tbody></table>`;
 
   container.innerHTML = gridHtml + tableHtml;
   modal.classList.remove("hidden");
 }
+
+// =========================================================================
+// JSONエクスポート / インポート
+// =========================================================================
+
+/**
+ * 現在のPT編成・装備・見切り・オプション設定をJSON出力用オブジェクトとして構築する
+ */
+function buildPartyExportData() {
+  return {
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    weaponType: weaponTypeSelect?.value || "shortsword",
+    formation: formationSelect?.value || "rising_phoenix",
+    customEmperorName: customEmperorName || "",
+    options: {
+      allowAllEquips: Boolean(allowAllEquipsCheckbox?.checked),
+      unlockAllAbilities: Boolean(unlockAllAbilitiesCheckbox?.checked),
+      unlockAllSkills: Boolean(unlockAllSkillsCheckbox?.checked),
+      unlockAllSpells: Boolean(unlockAllSpellsCheckbox?.checked)
+    },
+    sharedEvasions: [...sharedEvasions],
+    members: partyConfig.map(slot => ({
+      charId: slot.charId,
+      hp: slot.hp,
+      skillLevel: slot.skillLevel,
+      weaponId: slot.weaponId,
+      weapon2Id: slot.weapon2Id || "none_weapon",
+      shieldId: slot.shieldId,
+      bodyId: slot.bodyId,
+      headId: slot.headId,
+      armId: slot.armId,
+      legId: slot.legId,
+      accId: slot.accId,
+      magicLightDark: slot.magicLightDark || "",
+      magicFireWater: slot.magicFireWater || "",
+      magicEarthWind: slot.magicEarthWind || "",
+      extraAbilities: [...(slot.extraAbilities || [])]
+    }))
+  };
+}
+
+/**
+ * 読み込んだJSONデータを検証・正規化して現在のPT編成状態へ反映する
+ */
+function applyImportedPartyData(rawData) {
+  if (!rawData || !Array.isArray(rawData.members) || rawData.members.length === 0) {
+    throw new Error("編成メンバーデータが見つかりません。");
+  }
+
+  if (rawData.weaponType && weaponTypeSelect) {
+    weaponTypeSelect.value = rawData.weaponType;
+  }
+  if (rawData.formation && FORMATIONS[rawData.formation] && formationSelect) {
+    formationSelect.value = rawData.formation;
+  }
+  if (typeof rawData.customEmperorName === "string") {
+    customEmperorName = rawData.customEmperorName;
+    if (emperorNameInput) emperorNameInput.value = customEmperorName;
+  }
+
+  const savedAllowAllEquips = rawData.options?.allowAllEquips ?? rawData.allowAllEquips;
+  const savedUnlockAllAbilities = rawData.options?.unlockAllAbilities ?? rawData.unlockAllAbilities;
+  const savedUnlockAllSkills = rawData.options?.unlockAllSkills ?? rawData.unlockAllSkills;
+  const savedUnlockAllSpells = rawData.options?.unlockAllSpells ?? rawData.unlockAllSpells;
+
+  if (allowAllEquipsCheckbox && typeof savedAllowAllEquips === "boolean") {
+    allowAllEquipsCheckbox.checked = savedAllowAllEquips;
+  }
+  if (unlockAllAbilitiesCheckbox && typeof savedUnlockAllAbilities === "boolean") {
+    unlockAllAbilitiesCheckbox.checked = savedUnlockAllAbilities;
+  }
+  if (unlockAllSkillsCheckbox && typeof savedUnlockAllSkills === "boolean") {
+    unlockAllSkillsCheckbox.checked = savedUnlockAllSkills;
+  }
+  if (unlockAllSpellsCheckbox && typeof savedUnlockAllSpells === "boolean") {
+    unlockAllSpellsCheckbox.checked = savedUnlockAllSpells;
+  }
+
+  if (Array.isArray(rawData.sharedEvasions)) {
+    const validEvIds = new Set(EVASIONS.map(e => e.id));
+    sharedEvasions = [0, 1, 2, 3].map(i => {
+      const id = rawData.sharedEvasions[i];
+      return validEvIds.has(id) ? id : "none_ev";
+    });
+  }
+
+  partyConfig = rawData.members.slice(0, 5).map(m => {
+    const charId = CHARACTERS.some(c => c.id === m.charId) ? m.charId : CHARACTERS[0].id;
+    return {
+      charId,
+      hp: Math.min(2000, Math.max(5, Number(m.hp) || getDefaultHpForChar(charId))),
+      skillLevel: Math.min(100, Math.max(1, Number(m.skillLevel) || 50)),
+      weaponId: m.weaponId || DEFAULT_EQUIP_VALUES.weaponId,
+      weapon2Id: m.weapon2Id || DEFAULT_EQUIP_VALUES.weapon2Id,
+      shieldId: m.shieldId || DEFAULT_EQUIP_VALUES.shieldId,
+      bodyId: m.bodyId || DEFAULT_EQUIP_VALUES.bodyId,
+      headId: m.headId || DEFAULT_EQUIP_VALUES.headId,
+      armId: m.armId || DEFAULT_EQUIP_VALUES.armId,
+      legId: m.legId || DEFAULT_EQUIP_VALUES.legId,
+      accId: m.accId || DEFAULT_EQUIP_VALUES.accId,
+      magicLightDark: m.magicLightDark || "",
+      magicFireWater: m.magicFireWater || "",
+      magicEarthWind: m.magicEarthWind || "",
+      extraAbilities: Array.isArray(m.extraAbilities) ? [...m.extraAbilities] : [],
+      evasions: [...sharedEvasions]
+    };
+  });
+
+  const allEquipItems = getAllEquipItems();
+  const hasRestrictedEquip = partyConfig.some(slot =>
+    EQUIP_FIELDS.some(field => {
+      const id = slot[field];
+      return id && !id.startsWith("none_") && allEquipItems.find(item => item.id === id)?.limit === 0;
+    })
+  );
+  const restrictedAbilityIds = new Set(
+    SPECIAL_ABILITIES.filter(ab => !ab.selectable).map(ab => ab.id)
+  );
+  const hasRestrictedAbility = partyConfig.some(slot =>
+    (slot.extraAbilities || []).some(abId => restrictedAbilityIds.has(abId))
+  );
+  if (hasRestrictedAbility && unlockAllAbilitiesCheckbox) {
+    unlockAllAbilitiesCheckbox.checked = true;
+  }
+  if (hasRestrictedEquip && allowAllEquipsCheckbox) {
+    allowAllEquipsCheckbox.checked = true;
+  }
+
+  renderPartySetup();
+}
+
+/**
+ * 現在のPT編成をタイムスタンプ付きJSONファイルとしてダウンロード保存する
+ */
+function exportPartyToJson() {
+  const data = buildPartyExportData();
+  const jsonStr = JSON.stringify(data, null, 2);
+  const blob = new Blob([jsonStr], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const timestamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}_${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `rs2r_party_${timestamp}.json`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
+// =========================================================================
+// グローバルイベントバインド & 初期化
+// =========================================================================
 
 document.getElementById("battle-formation-btn")?.addEventListener("click", openBattleFormationModal);
 document.getElementById("close-formation-modal-btn")?.addEventListener("click", () => {
@@ -1690,9 +2208,14 @@ document.getElementById("quit-battle-btn").addEventListener("click", () => {
 if (allowAllEquipsCheckbox) {
   allowAllEquipsCheckbox.addEventListener("change", renderPartySetup);
 }
-
+if (unlockAllAbilitiesCheckbox) {
+  unlockAllAbilitiesCheckbox.addEventListener("change", renderPartySetup);
+}
 if (unlockAllSkillsCheckbox) {
   unlockAllSkillsCheckbox.addEventListener("change", renderPartySetup);
+}
+if (unlockAllSpellsCheckbox) {
+  unlockAllSpellsCheckbox.addEventListener("change", renderPartySetup);
 }
 
 if (emperorNameInput) {
@@ -1708,6 +2231,32 @@ if (emperorNameInput) {
     renderFormationPreview();
   });
 }
+
+document.getElementById("export-party-btn")?.addEventListener("click", exportPartyToJson);
+
+const importPartyFileInput = document.getElementById("import-party-file");
+document.getElementById("import-party-btn")?.addEventListener("click", () => {
+  if (importPartyFileInput) {
+    importPartyFileInput.value = "";
+    importPartyFileInput.click();
+  }
+});
+
+importPartyFileInput?.addEventListener("change", (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    try {
+      const parsed = JSON.parse(String(ev.target?.result || ""));
+      applyImportedPartyData(parsed);
+    } catch (err) {
+      alert(`JSONの読み込みに失敗しました：${err.message}`);
+    }
+  };
+  reader.readAsText(file, "UTF-8");
+});
 
 applyWeaponPreset(weaponTypeSelect.value);
 renderPartySetup();

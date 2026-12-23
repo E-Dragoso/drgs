@@ -23,35 +23,64 @@
         <div class="controls-row">
           <label>主軸武器系統：
             <select id="weapon-type-select">
-              <option value="小剣" selected>小剣</option>
-              <option value="剣">剣</option>
-              <option value="大剣">大剣</option>
-              <option value="斧">斧</option>
-              <option value="棍棒">棍棒</option>
-              <option value="槍">槍</option>
-              <option value="弓">弓</option>
-              <option value="体術">体術</option>
+              <option value="shortsword">小剣</option>
+              <option value="sword">剣</option>
+              <option value="greatsword">大剣</option>
+              <option value="axe">斧</option>
+              <option value="club">棍棒</option>
+              <option value="spear">槍</option>
+              <option value="bow">弓</option>
+              <option value="martial_arts">体術</option>
             </select>
           </label>
           <label>陣形：
             <select id="formation-select">
-              <option value="phoenix_dance" selected>鳳天舞の陣</option>
+              <option value="free_for_all">フリーファイト</option>
+              <option value="imperial_cross">インペリアルクロス</option>
+              <option value="imperial_shield">インペリアルシールド</option>
+              <option value="imperial_attack">インペリアルアタック</option>
+              <option value="imperial_ray">インペリアルレイ</option>
+              <option value="imperial_magic">インペリアルマジック</option>
               <option value="imperial_arrow">インペリアルアロー</option>
+              <option value="imperial_force">インペリアルフォース</option>
+              <option value="fanged_assault">アサルトファング</option>
+              <option value="witchs_cap">マジカルハット</option>
+              <option value="free_for_all_2">フリーファイト-1</option>
+              <option value="iron_forge">鉄槌陣</option>
+              <option value="rising_phoenix" selected>鳳天舞の陣</option>
               <option value="dragon_stance">龍陣</option>
+              <option value="mu_rampart">ムー・フェンス</option>
+              <option value="rapid_stream">ラピッドストリーム</option>
+              <option value="seers_focus">パワーレイズ</option>
+              <option value="charming_drive">チャームドライブ</option>
+              <option value="divine_wall">ホーリーウォール</option>
+              <option value="whirlwind">ワールウインド</option>
+              <option value="hunters_gambit">ハンターシフト</option>
+              <option value="amazon_raid">アマゾンストライク</option>
+              <option value="desert_fox">デザートフォックス</option>
+              <option value="lightning_flash">稲妻</option>
+              <option value="flying_sword">飛苦無</option>
+              <option value="cosmic_ring">陰陽天星陣</option>
+              <option value="volcanic_heart">ボルカニックハート</option>
+              <option value="twin_pyramids">ツインピラミッド</option>
+              <option value="crescent_tide">アクアムーン</option>
+              <option value="winged_quintet">クインテットウィング</option>
+              <option value="puppet_army">パペットアーミー</option>
+              <option value="goblin_offense">ゴブリンアタック</option>
             </select>
           </label>
           <label id="emperor-name-control">
             皇帝名：
             <input type="text" id="emperor-name-input" maxlength="12" placeholder="てつお / てつこ" style="width: 120px;">
           </label>
-          <label class="inline-check-label">
-            <input type="checkbox" id="allow-all-equips-checkbox">
-            全ての装備を入手済みにする
-          </label>
-          <label class="inline-check-label">
-            <input type="checkbox" id="unlock-all-skills-checkbox">
-            全ての技を閃き済みにする
-          </label>
+          <div class="unlock-options-group"
+            style="display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <span>全解禁</span>
+            <label><input type="checkbox" id="allow-all-equips-checkbox"> 装備</label>
+            <label><input type="checkbox" id="unlock-all-abilities-checkbox"> アビリティ</label>
+            <label><input type="checkbox" id="unlock-all-skills-checkbox"> 技</label>
+            <label><input type="checkbox" id="unlock-all-spells-checkbox"> 術</label>
+          </div>
         </div>
         <!-- 5x5 陣形プレビュー＆効果表 -->
         <div id="formation-preview-area" class="formation-preview"></div>
@@ -66,6 +95,9 @@
       <div class="panel action-bar">
         <div id="validation-errors" class="error-box"></div>
         <button id="start-battle-btn" class="primary-btn" type="button">バトル開始</button>
+        <button type="button" id="export-party-btn" title="現在の編成をJSONファイルとして保存">💾 保存</button>
+        <button type="button" id="import-party-btn" title="JSONファイルから編成を読み込み">📂 読込</button>
+        <input type="file" id="import-party-file" accept=".json,application/json" style="display: none;">
       </div>
     </section>
 
