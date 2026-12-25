@@ -8,40 +8,7 @@ function getGeographyMultiplier(attr, leylineState, attrMatchesWholeValue = fals
   return 0;
 }
 
-function getDamageMultiplier({
-  abilities,
-  isFullHp,
-  isWeak,
-  isSpell = false,
-  isOverdrive = false,
-  hasUnitedDamageBoost = false,
-  isEnemyLowHp = false
-}) {
-  let damageMultiplier = 1.0;
-  if (!isSpell && abilities.includes("tech_mastery")) damageMultiplier += 0.1;
-  if (isSpell && abilities.includes("spell_mastery")) damageMultiplier += 0.1;
-  if (isFullHp && abilities.includes("full_hp_damage_boost")) damageMultiplier += 0.2;
-  if (isWeak && abilities.includes("weak_point_exploiter")) damageMultiplier += 0.2;
-  if (isOverdrive && hasUnitedDamageBoost) damageMultiplier += 0.5;
-  if (isEnemyLowHp && abilities.includes("closer")) damageMultiplier += 0.15;
-  return damageMultiplier;
-}
-
-function getTypeMultiplier({ isWeak, isOverdrive, isCritical }) {
-  return (isOverdrive || isCritical) ? 2.0 : (isWeak ? 1.4 : 1.0);
-}
-
-function applyRandomDamage({ dmg, count, rnd, rndMin, statValue }) {
-  const baseMin = rndMin ?? -rnd;
-  const statRatio = Math.min(1, Math.max(0, statValue * 0.02));
-  const randomMin = baseMin + (rnd - baseMin) * statRatio;
-  const rolledPct = randomMin + Math.random() * (rnd - randomMin);
-  const finalDmg = Math.floor(dmg * (1 + rolledPct * 0.01)) * count;
-  return Math.max(0, finalDmg);
-}
-
-// 武器技・術で共通の最終ダメージ算出ヘルパー
-function computeFinalDamage({
+function computeFinalDamage(
   baseStat,
   weaponVal,
   level,
@@ -64,24 +31,32 @@ function computeFinalDamage({
   leylineState,
   attr,
   attrMatchesWholeValue = false
-}) {
+) {
   const attack = (baseStat * weaponVal * (level + 3)) / 300;
   const baseDamage = (attack * power * 15) / (enemyDef + 15);
 
   const geographyMultiplier = getGeographyMultiplier(attr, leylineState, attrMatchesWholeValue);
-  const damageMultiplier = getDamageMultiplier({
-    abilities,
-    isFullHp,
-    isWeak,
-    isSpell,
-    isOverdrive,
-    hasUnitedDamageBoost,
-    isEnemyLowHp
-  });
-  const typeMultiplier = getTypeMultiplier({ isWeak, isOverdrive, isCritical });
+  let damageMultiplier = 1.0;
+  for (let i = 0; i < abilities.length; i++) {
+    const ab = abilities[i];
+    if (!isSpell && ab === "tech_mastery") damageMultiplier += 0.1;
+    else if (isSpell && ab === "spell_mastery") damageMultiplier += 0.1;
+    else if (isFullHp && ab === "full_hp_damage_boost") damageMultiplier += 0.2;
+    else if (isWeak && ab === "weak_point_exploiter") damageMultiplier += 0.2;
+    else if (isEnemyLowHp && ab === "closer") damageMultiplier += 0.15;
+  }
+  if (isOverdrive && hasUnitedDamageBoost) damageMultiplier += 0.5;
+
+  const typeMultiplier = (isOverdrive || isCritical) ? 2.0 : (isWeak ? 1.4 : 1.0);
   const envMultiplier = 1 + geographyMultiplier + formationAttackBonus + formationElemAtkBonus;
   const dmg = Math.floor(baseDamage * damageMultiplier * typeMultiplier * envMultiplier);
-  return applyRandomDamage({ dmg, count, rnd, rndMin, statValue });
+
+  const baseMin = rndMin ?? -rnd;
+  const statRatio = Math.min(1, Math.max(0, statValue * 0.02));
+  const randomMin = baseMin + (rnd - baseMin) * statRatio;
+  const rolledPct = randomMin + Math.random() * (rnd - randomMin);
+  const finalDmg = Math.floor(dmg * (1 + rolledPct * 0.01)) * count;
+  return finalDmg > 0 ? finalDmg : 0;
 }
 
 export function calculateWeaponDamage({
@@ -162,15 +137,15 @@ export function calculateWeaponDamage({
     ? Math.max(1, Math.floor(power * (0.5 + 0.5 * Math.max(0, Math.min(1, hpRatio)))))
     : power;
 
-  return computeFinalDamage({
+  return computeFinalDamage(
     baseStat,
     weaponVal,
     level,
-    power: effectivePower,
+    effectivePower,
     count,
     rnd,
     rndMin,
-    statValue: dexterity,
+    dexterity,
     enemyDef,
     abilities,
     formationAttackBonus,
@@ -181,11 +156,11 @@ export function calculateWeaponDamage({
     isCritical,
     isFullHp,
     isEnemyLowHp,
-    isSpell: false,
+    false,
     leylineState,
-    attr: skillAttr,
-    attrMatchesWholeValue: true
-  });
+    skillAttr,
+    true
+  );
 }
 
 export function calculateSpellDamage({
@@ -210,15 +185,15 @@ export function calculateSpellDamage({
   if (abilities.includes("giant_killer")) magic += 5;
   if (abilities.includes("all_stats_1")) magic += 1;
 
-  return computeFinalDamage({
-    baseStat: magic,
-    weaponVal: 15,
-    level: 10,
+  return computeFinalDamage(
+    magic,
+    15,
+    10,
     power,
     count,
     rnd,
     rndMin,
-    statValue: magic,
+    magic,
     enemyDef,
     abilities,
     formationAttackBonus,
@@ -229,11 +204,11 @@ export function calculateSpellDamage({
     isCritical,
     isFullHp,
     isEnemyLowHp,
-    isSpell: true,
+    true,
     leylineState,
-    attr: spellAttr,
-    attrMatchesWholeValue: false
-  });
+    spellAttr,
+    false
+  );
 }
 
 // 回復技・回復術の回復量計算（altoseal準拠）

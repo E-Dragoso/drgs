@@ -14,6 +14,7 @@ import { WEAPON_SKILLS, EVASIONS, getEvasionSparkRate } from "../data/skills.js"
 // 定数定義
 // =========================================================================
 
+const EMPTY_SEGMENTS = Object.freeze([]);
 const TWO_HANDED_WEAPONS = ["greatsword", "spear", "bow", "martial_arts"];
 
 const SLASH_ATTACK_KEYS = new Set([
@@ -184,10 +185,14 @@ export class BattleEngine {
   /**
    * パーティと陣形を受け取り、バトル状態および初期タイムラインを構築する
    */
-  constructor(partyMembers, formation) {
+  constructor(partyMembers, formation, { silent = false } = {}) {
+    this.silent = Boolean(silent);
     this.party = partyMembers;
+    this.partyMap = new Map();
     for (const m of this.party) {
-      if (m.abilities?.includes("phoenix_blessing")) {
+      this.partyMap.set(m.id, m);
+      m._abilitySet = new Set(m.abilities || []);
+      if (m._abilitySet.has("phoenix_blessing")) {
         m.hasReviver = true;
       }
     }
@@ -197,27 +202,27 @@ export class BattleEngine {
     this.enemyMaxHp = ORIGINAL_BOSS_DATA.maxHp;
     this.enemyDef = ORIGINAL_BOSS_DATA.def;
     this.enemyDebuffs = {
-      physAtk: { rate: 0, turns: 0 }, // 物理攻撃力ダウン率（例: 0.1）
-      magAtk: { rate: 0, turns: 0 },  // 術攻撃力ダウン率（例: 0.1）
-      def: { value: 0, turns: 0 },    // 防御力ダウン値（例: -5）
-      spd: { value: 0, turns: 0 }     // 速度ダウン値（例: -5）
+      physAtk: { rate: 0, turns: 0 },
+      magAtk: { rate: 0, turns: 0 },
+      def: { value: 0, turns: 0 },
+      spd: { value: 0, turns: 0 }
     };
     this.appearedHeroIds = new Set();
-    this.leyline = "weak"; // "weak" | "strong" | "none"
+    this.leyline = "weak";
     this.leylineUpgradeChance = 0.2;
-    this.odUsedCount = 0; // 0回目 -> 次は2連携
+    this.odUsedCount = 0;
     this.logs = [];
-    this.recentHits = []; // { memberId, damage }
-    this.recentHeals = []; // { memberId, amount }
-    this.recentDefenses = []; // { memberId, type, icon }
-    this.recentEnemyHit = null; // { damage, isWeak, isCritical }
+    this.recentHits = [];
+    this.recentHeals = [];
+    this.recentDefenses = [];
+    this.recentEnemyHit = null;
     this.recentEnemyHeal = 0;
     this.pendingEnemyAction = null;
     this.soulStealEvadedOnce = false;
     this.sevenChainTriggered = false;
     this.isAbyssGateOpened = false;
     this.pendingBarrierChange = false;
-    this.status = "ONGOING"; // "ONGOING" | "WIN" | "LOSE"
+    this.status = "ONGOING";
     this.initialEquippedEvasions = new Set(
       partyMembers.flatMap(m => m.evasions || [])
     );
@@ -225,8 +230,8 @@ export class BattleEngine {
     this.delayedActions = [];
     this.currentTimeline = this.buildTurnTimeline(1);
     this.nextTimeline = this.buildTurnTimeline(2);
-    this.log(`${this.turn}ターン目`);
-    const hasOdCharger = partyMembers.some(m => m.abilities?.includes("united_attack_charger"));
+    if (!this.silent) this.log(`${this.turn}ターン目`);
+    const hasOdCharger = partyMembers.some(m => m._abilitySet.has("united_attack_charger"));
     this.odGauge = Math.min(100, 100 + (hasOdCharger ? 50 : 0));
   }
 
@@ -238,6 +243,7 @@ export class BattleEngine {
    * バトルログに1行追記する
    */
   log(msg) {
+    if (this.silent) return;
     this.logs.push(msg);
   }
 
@@ -245,6 +251,7 @@ export class BattleEngine {
    * 直前のバトルログ末尾にテキストを連結する（敵の宣言行に対象一覧を追記する用途）
    */
   appendToLastLog(suffix) {
+    if (this.silent) return;
     if (this.logs.length > 0) {
       this.logs[this.logs.length - 1] += ` ${suffix}`;
       this.lastEnemyActionLog = this.logs[this.logs.length - 1];
@@ -395,7 +402,16 @@ export class BattleEngine {
    */
   hasWeaknessMatch(member, keys) {
     const weaknesses = this.getWeaknesses();
-    return member.abilities.includes("all_weak") || keys.some(k => k && weaknesses.includes(k));
+    return this.hasAbility(member, "all_weak") || keys.some(k => k && weaknesses.includes(k));
+  }
+
+  hasAbility(member, abilityId) {
+    if (!member) return false;
+    return member._abilitySet ? member._abilitySet.has(abilityId) : Boolean(member.abilities?.includes(abilityId));
+  }
+
+  getMemberById(id) {
+    return this.partyMap ? this.partyMap.get(id) : this.party.find(m => m.id === id);
   }
 
   /**
@@ -649,6 +665,7 @@ export class BattleEngine {
     if (!meta) return "";
 
     if (value < 0 && member.abilities?.includes("poker_face")) {
+      if (this.silent) return "";
       const msg = `🃏 ${member.name}は「ポーカーフェイス」で${meta.label}低下を無効化した！`;
       if (!silent) this.log(msg);
       return msg;
@@ -662,6 +679,7 @@ export class BattleEngine {
       value,
       turns: finalDuration
     };
+    if (this.silent) return "";
     const actionText = isBuff ? "上がった" : "下がった";
     const overwriteNote = wasOpposite
       ? `（従来の${label}${prev > 0 ? `+${prev}` : prev} 効果を打ち消した）`
@@ -758,11 +776,13 @@ export class BattleEngine {
 
   // ターン終了時発動系
   resolveDelayedSkillAction(delayed) {
-    const member = this.party.find(m => m.id === delayed.memberId);
+    const member = this.getMemberById(delayed.memberId);
     const actionName = delayed.kind === "SPELL" ? delayed.spell.name : delayed.skill.name;
     if (!member || !this.canAct(member) || member.isBerserk) {
-      this.lastPlayerActionLog = `${delayed.memberName}は行動不能のため「${actionName}」の追撃は発動しなかった！`;
-      this.log(`⚠️ ${this.lastPlayerActionLog}`);
+      if (!this.silent) {
+        this.lastPlayerActionLog = `${delayed.memberName}は行動不能のため「${actionName}」の追撃は発動しなかった！`;
+        this.log(`⚠️ ${this.lastPlayerActionLog}`);
+      }
       return;
     }
 
@@ -772,17 +792,19 @@ export class BattleEngine {
       const isWeak = this.isSpellWeak(member, spellAttrs);
       const isCritical = this.rollCritical(member);
       const dmg = this.computeAllySpellDamage(member, spell, spellAttrs, { isWeak, isCritical });
-      const tags = this.formatDamageTags(isCritical, isWeak);
 
       this.applyDamageToEnemy(member, dmg, { isWeak, isCritical });
-      this.lastPlayerActionLog = `${member.name}の「${spell.name}」の追撃が発動！`;
-      this.log(`⚡ ${this.lastPlayerActionLog} ${dmg.toLocaleString()}ダメージ！${tags ? `（${tags}）` : ""}`);
+      if (!this.silent) {
+        const tags = this.formatDamageTags(isCritical, isWeak);
+        this.lastPlayerActionLog = `${member.name}の「${spell.name}」の追撃が発動！`;
+        this.log(`⚡ ${this.lastPlayerActionLog} ${dmg.toLocaleString()}ダメージ！${tags ? `（${tags}）` : ""}`);
+      }
 
       spellAttrs.forEach(a => this.updateLeyline(a, false));
       this.clearInvisibility(member);
       if ((member.ryuumyakuBonus || 0) > 0) {
         member.ryuumyakuBonus = 0;
-        this.log(`🐉 ${member.name}の竜脈効果が切れた。`);
+        if (!this.silent) this.log(`🐉 ${member.name}の竜脈効果が切れた。`);
       }
       this.checkVictory();
       return;
@@ -792,7 +814,7 @@ export class BattleEngine {
       ? { ...delayed.skill, power: delayed.skill.power + delayed.bonusPower }
       : delayed.skill;
     if (this.rollBlindMiss(member, effectiveSkill.name)) {
-      this.lastPlayerActionLog = `${member.name}は暗闇で「${effectiveSkill.name}」を外した！`;
+      if (!this.silent) this.lastPlayerActionLog = `${member.name}は暗闇で「${effectiveSkill.name}」を外した！`;
       this.clearInvisibility(member);
       return;
     }
@@ -800,18 +822,20 @@ export class BattleEngine {
     const isWeak = this.isSkillWeak(member, wp.weaponType, effectiveSkill.attr);
     const isCritical = this.rollCritical(member);
     const dmg = this.computeAllyWeaponDamage(member, effectiveSkill, wp, { isWeak, isCritical });
-    const tags = this.formatDamageTags(isCritical, isWeak);
 
     this.applyDamageToEnemy(member, dmg, { isWeak, isCritical });
-    const bonusNote = delayed.bonusPower > 0 ? `【威力+${delayed.bonusPower}】` : "";
-    this.lastPlayerActionLog = `${member.name}の「${effectiveSkill.name}」が発動！`;
-    this.log(`⚡ ${this.lastPlayerActionLog}${bonusNote} ${dmg.toLocaleString()}ダメージ！${tags ? `（${tags}）` : ""}`);
+    if (!this.silent) {
+      const tags = this.formatDamageTags(isCritical, isWeak);
+      const bonusNote = delayed.bonusPower > 0 ? `【威力+${delayed.bonusPower}】` : "";
+      this.lastPlayerActionLog = `${member.name}の「${effectiveSkill.name}」が発動！`;
+      this.log(`⚡ ${this.lastPlayerActionLog}${bonusNote} ${dmg.toLocaleString()}ダメージ！${tags ? `（${tags}）` : ""}`);
+    }
 
     this.updateLeyline(effectiveSkill.attr, false);
     this.clearInvisibility(member);
     if ((member.ryuumyakuBonus || 0) > 0) {
       member.ryuumyakuBonus = 0;
-      this.log(`🐉 ${member.name}の竜脈効果が切れた。`);
+      if (!this.silent) this.log(`🐉 ${member.name}の竜脈効果が切れた。`);
     }
     this.checkVictory();
   }
@@ -819,7 +843,7 @@ export class BattleEngine {
   /**
    * ヴォーテクス等により味方全員の強化・結界・能力上昇・変身効果を解除する
    */
-  dispelAllBuffs() {
+  dispelAllBuffs(silent = false) {
     let dispelledAny = false;
     for (const m of this.party) {
       if (m.magicShield) { m.magicShield = null; dispelledAny = true; }
@@ -835,9 +859,12 @@ export class BattleEngine {
       if (m.isPhantom) { m.isPhantom = false; m.phantomHp = 0; dispelledAny = true; }
       m.createdWeapon = null;
     }
-    if (dispelledAny) {
-      this.log("🌪️ ヴォーテクスにより味方のバフ効果がすべて解除された！");
+    if (dispelledAny && !this.silent) {
+      const msg = "🌪️ ヴォーテクスにより味方のバフ効果がすべて解除された！";
+      if (!silent) this.log(msg);
+      return msg;
     }
+    return "";
   }
 
   /**
@@ -871,15 +898,15 @@ export class BattleEngine {
   applyBerserkStatus(target) {
     if (!target || target.isDead || target.isPetrified) return "";
     if (target.abilities?.includes("poker_face")) {
-      return `🃏 ${target.name}は「ポーカーフェイス」で狂戦士を無効化した！`;
+      return this.silent ? "" : `🃏 ${target.name}は「ポーカーフェイス」で狂戦士を無効化した！`;
     }
     if (this.hasStatusImmunity(target, "berserk")) {
-      return `🛡️ ${target.name}は装備の耐性で狂戦士を無効化した！`;
+      return this.silent ? "" : `🛡️ ${target.name}は装備の耐性で狂戦士を無効化した！`;
     }
     if (!target.isBerserk) {
       target.isBerserk = true;
       target.counterStance = null;
-      return `💢 ${target.name}は狂戦士状態になった！`;
+      return this.silent ? "" : `💢 ${target.name}は狂戦士状態になった！`;
     }
     return "";
   }
@@ -890,7 +917,7 @@ export class BattleEngine {
   rollBlindMiss(member, actionName) {
     if (!member?.isBlinded) return false;
     if (Math.random() < 0.5) {
-      this.log(`🕶️ ${member.name}は暗闇で目が見えず「${actionName}」を外した！`);
+      if (!this.silent) this.log(`🕶️ ${member.name}は暗闇で目が見えず「${actionName}」を外した！`);
       return true;
     }
     return false;
@@ -902,52 +929,53 @@ export class BattleEngine {
   applyStatusEffectToMember(target, status) {
     if (target.isDead || !status) return "";
 
+    const silent = this.silent;
     const isMarionetteStatus = status === "puppet_target" || status === "marionette_controlled";
     const slot = this.isFormationActive() ? this.formation?.slots?.[target.slotIndex] : null;
     const formationStatusRes = !isMarionetteStatus ? (slot?.statusResBonus || 0) : 0;
-    const label = STATUS_LABELS[status] || "状態異常";
+    const label = silent ? "" : (STATUS_LABELS[status] || "状態異常");
 
     let message = "";
     if (target.abilities.includes("poker_face")) {
-      message = `🃏 ${target.name}は「ポーカーフェイス」で${label}を無効化した！`;
+      if (!silent) message = `🃏 ${target.name}は「ポーカーフェイス」で${label}を無効化した！`;
     } else if (target.isBerserk && (status === "charm_male" || status === "charm" || status === "confuse")) {
-      message = `💢 ${target.name}は狂戦士状態のため${STATUS_LABELS[status] || "精神異常"}を受け付けない！`;
+      if (!silent) message = `💢 ${target.name}は狂戦士状態のため${STATUS_LABELS[status] || "精神異常"}を受け付けない！`;
     } else if (status === "charm_male" && target.female) {
       // 女性には無効
     } else if (this.hasStatusImmunity(target, status)) {
-      message = `🛡️ ${target.name}は装備の耐性で${label}を無効化した！`;
+      if (!silent) message = `🛡️ ${target.name}は装備の耐性で${label}を無効化した！`;
     } else if (formationStatusRes > 0 && Math.random() < formationStatusRes) {
-      message = `🛡️ ${target.name}は陣形効果で${label}を無効化した！`;
+      if (!silent) message = `🛡️ ${target.name}は陣形効果で${label}を無効化した！`;
     } else if (status === "poison" && !target.isPoisoned) {
       target.isPoisoned = true;
-      message = `🧪 ${target.name}は毒状態になった！`;
+      if (!silent) message = `🧪 ${target.name}は毒状態になった！`;
     } else if (status === "blind" && !target.isBlinded) {
       target.isBlinded = true;
-      message = `🕶️ ${target.name}は暗闇状態になった！`;
+      if (!silent) message = `🕶️ ${target.name}は暗闇状態になった！`;
     } else if (status === "stun") {
       const targetEntry = this.currentTimeline.find(a => a.side === "ALLY" && a.id === target.id && !a.done);
       if (targetEntry) {
         targetEntry.done = true;
         target.actedThisTurn = true;
-        message = `💫 ${target.name}はスタンして行動不能になった！`;
+        if (!silent) message = `💫 ${target.name}はスタンして行動不能になった！`;
       }
     } else if (status === "paralyze") {
       target.isParalyzed = true;
       target.paralyzeTurns = 3;
-      message = `⚡ ${target.name}は麻痺状態になった！（3ターン継続）`;
+      if (!silent) message = `⚡ ${target.name}は麻痺状態になった！（3ターン継続）`;
     } else if ((status === "charm_male" || status === "charm") && !target.isCharmed) {
       target.isCharmed = true;
-      message = `💕 ${target.name}は魅了状態になった！`;
+      if (!silent) message = `💕 ${target.name}は魅了状態になった！`;
     } else if (status === "confuse" && !target.isConfused) {
       target.isConfused = true;
-      message = `🌀 ${target.name}は混乱状態になった！`;
+      if (!silent) message = `🌀 ${target.name}は混乱状態になった！`;
     } else if (status === "puppet_target") {
       this.party.forEach(m => { m.isPuppetTarget = false; });
       target.isPuppetTarget = true;
-      message = `🎯 ${target.name}は狙われ状態になった！`;
+      if (!silent) message = `🎯 ${target.name}は狙われ状態になった！`;
     } else if (status === "marionette_controlled" && !target.isMarionette) {
       target.isMarionette = true;
-      message = `🧵 ${target.name}は操られ状態になった！`;
+      if (!silent) message = `🧵 ${target.name}は操られ状態になった！`;
     }
 
     if (!this.canAct(target)) {
@@ -981,7 +1009,7 @@ export class BattleEngine {
         ? member.maxHp
         : Math.min(member.maxHp, prevPhantom + Math.max(0, amount));
       const healed = Math.max(0, member.phantomHp - prevPhantom);
-      if (healed > 0) {
+      if (healed > 0 && !this.silent) {
         this.recentHeals.push({ memberId: member.id, amount: healed });
       }
       return healed;
@@ -995,7 +1023,7 @@ export class BattleEngine {
       member.hp = Math.min(cap, prevHp + amount);
     }
     const healed = Math.max(0, member.hp - prevHp);
-    if (healed > 0) {
+    if (healed > 0 && !this.silent) {
       this.recentHeals.push({ memberId: member.id, amount: healed });
     }
     this.reviveMember(member);
@@ -1011,7 +1039,7 @@ export class BattleEngine {
     const prevBp = member.bp;
     member.bp = Math.min(member.maxBp, member.bp + bpGain);
     const actual = member.bp - prevBp;
-    if (actual > 0) {
+    if (actual > 0 && !this.silent) {
       this.log(`🔷 ${member.name}は「${label}」でBPが${actual}回復した！`);
     }
     return actual;
@@ -1028,6 +1056,7 @@ export class BattleEngine {
       member.hasReviver = false;
       member.hp = member.maxHp;
       member.isDead = false;
+      if (this.silent) return "";
       const msg = `🔥 ${member.name}は倒れたが「不死鳥の加護」で即座に復活した！`;
       if (!silent) this.log(msg);
       return msg;
@@ -1062,6 +1091,7 @@ export class BattleEngine {
       }
     });
     this.refreshNextTimeline();
+    if (this.silent) return "";
     const lpNote = isImmortal
       ? `（不老不死によりLP消費なし・残LP: ${member.lp}）`
       : `（残LP: ${member.lp}）`;
@@ -1284,16 +1314,18 @@ export class BattleEngine {
   applyDamageToEnemy(member, dmg, { isWeak = false, isCritical = false, isOverdrive = false, gainOd = true } = {}) {
     this.enemyHp = Math.max(0, this.enemyHp - dmg);
     if (dmg > 0) {
-      this.recentEnemyHit = {
-        damage: dmg,
-        isWeak,
-        isCritical,
-        ...(isOverdrive ? { isOverdrive: true } : {})
-      };
+      if (!this.silent) {
+        this.recentEnemyHit = {
+          damage: dmg,
+          isWeak,
+          isCritical,
+          ...(isOverdrive ? { isOverdrive: true } : {})
+        };
+      }
       this.onEnemyHpChanged();
     }
     if (gainOd && isWeak && member) {
-      const baseGain = member.abilities.includes("overdrive_gauge_boost") ? 15 : 10;
+      const baseGain = this.hasAbility(member, "overdrive_gauge_boost") ? 15 : 10;
       const slot = this.isFormationActive() ? this.formation?.slots?.[member.slotIndex] : null;
       const odBonus = slot?.overdriveBonus || 0;
       const gain = Math.floor(baseGain * (1 + odBonus));
@@ -1321,7 +1353,7 @@ export class BattleEngine {
     const delayedIds = new Set(this.delayedActions.map(d => d.memberId));
     return this.currentTimeline.filter(a => {
       if (a.side !== "ALLY" || a.done || delayedIds.has(a.id)) return false;
-      const m = this.party.find(mem => mem.id === a.id);
+      const m = this.getMemberById(a.id);
       return this.canAct(m) && !m.isBerserk && !m.isWraith && this.hasAvailableOverdriveAction(m);
     });
   }
@@ -1357,9 +1389,11 @@ export class BattleEngine {
       }
       if (this.pendingBarrierChange) {
         this.pendingBarrierChange = false;
-        const logText = "七英雄の弱点が切り替わった！";
-        this.lastEnemyActionLog = logText;
-        this.log(logText);
+        if (!this.silent) {
+          const logText = "七英雄の弱点が切り替わった！";
+          this.lastEnemyActionLog = logText;
+          this.log(logText);
+        }
         return {
           uid: "8_barrier_change",
           id: "shinagawa",
@@ -1400,7 +1434,7 @@ export class BattleEngine {
         return { ...nextActor, phase: "DECLARE" };
       }
 
-      const member = this.party.find(m => m.id === nextActor.id);
+      const member = this.getMemberById(nextActor.id);
       if (!member || member.isDead || member.isPetrified) {
         nextActor.done = true;
         continue;
@@ -1408,18 +1442,20 @@ export class BattleEngine {
       member.counterStance = null;
       this.tickMemberTurnEffects(member);
 
-      if (member.abilities.includes("per_turn_hp_recovery") && member.hp < member.maxHp) {
+      if (this.hasAbility(member, "per_turn_hp_recovery") && member.hp < member.maxHp) {
         const actualHpGain = this.healMember(member, Math.floor(member.maxHp * 0.25));
-        if (actualHpGain > 0) {
+        if (actualHpGain > 0 && !this.silent) {
           this.log(`💚 ${member.name}は「毎ターンHP回復」でHPが${actualHpGain}回復した！`);
         }
       }
-      if (member.abilities.includes("per_turn_bp_recovery")) {
+      if (this.hasAbility(member, "per_turn_bp_recovery")) {
         this.gainMemberBpByRate(member, 0.02, "毎ターンBP回復");
       }
       if (member.isParalyzed) {
-        this.lastPlayerActionLog = `⚡ ${member.name} は麻痺して動けない！`;
-        this.log(this.lastPlayerActionLog);
+        if (!this.silent) {
+          this.lastPlayerActionLog = `⚡ ${member.name} は麻痺して動けない！`;
+          this.log(this.lastPlayerActionLog);
+        }
         nextActor.done = true;
         member.actedThisTurn = true;
         return { ...nextActor, phase: "ALLY_RESOLVE" };
@@ -1449,7 +1485,9 @@ export class BattleEngine {
   finishPlayerAction(actor, member, { keepRyuumyaku = false, checkVictory = false } = {}) {
     if (!keepRyuumyaku && member && (member.ryuumyakuBonus || 0) > 0) {
       member.ryuumyakuBonus = 0;
-      this.log(`🐉 ${member.name}の竜脈効果が切れた。`);
+      if (!this.silent) {
+        this.log(`🐉 ${member.name}の竜脈効果が切れた。`);
+      }
     }
     if (actor) actor.done = true;
     if (member) member.actedThisTurn = true;
@@ -1464,9 +1502,9 @@ export class BattleEngine {
   executePlayerAction(actorUid, command, { isShadowClone = false } = {}) {
     const actor = this.currentTimeline.find(a => a.uid === actorUid);
     if (!actor) return;
-    const member = this.party.find(m => m.id === actor.id);
+    const member = this.getMemberById(actor.id);
     if (!member) return;
-    if (!isShadowClone) {
+    if (!isShadowClone && !this.silent) {
       this.lastPlayerActionLog = "";
     }
 
@@ -1514,7 +1552,9 @@ export class BattleEngine {
       !member.isPetrified &&
       member.hasShadowServant
     ) {
-      this.log(`👥 ${member.name}の影分身が同じ行動を繰り返した！`);
+      if (!this.silent) {
+        this.log(`👥 ${member.name}の影分身が同じ行動を繰り返した！`);
+      }
       this.executePlayerAction(actorUid, command, { isShadowClone: true });
     }
   }
@@ -1525,8 +1565,10 @@ export class BattleEngine {
   executeDefendAction(member) {
     member.isDefending = true;
     member.usedTwoHandedAttack = false;
-    this.lastPlayerActionLog = `${member.name} は防御している。`;
-    this.log(this.lastPlayerActionLog);
+    if (!this.silent) {
+      this.lastPlayerActionLog = `${member.name} は防御している。`;
+      this.log(this.lastPlayerActionLog);
+    }
     return { keepRyuumyaku: true, checkVictory: true, allowShadowClone: true };
   }
 
@@ -1538,20 +1580,24 @@ export class BattleEngine {
     if (member.potions > 0) {
       member.potions--;
       const baseHeal = 500;
-      const healAmount = member.abilities.includes("herbal_knowledge") ? baseHeal * 5 : baseHeal;
-      if (member.abilities.includes("aoe_healing")) {
+      const healAmount = this.hasAbility(member, "herbal_knowledge") ? baseHeal * 5 : baseHeal;
+      if (this.hasAbility(member, "aoe_healing")) {
         const targets = this.party.filter(m => m.lp > 0 && !m.isPetrified);
         for (const t of targets) {
           this.healMember(t, healAmount);
         }
-        this.lastPlayerActionLog = `${member.name} は最高傷薬（全体化）を使用！`;
-        this.log(`🧪 ${member.name}は傷薬全体化で最高傷薬を使用！ LPが残っている味方全員のHPが${healAmount}回復！（残り${member.potions}個）`);
+        if (!this.silent) {
+          this.lastPlayerActionLog = `${member.name} は最高傷薬（全体化）を使用！`;
+          this.log(`🧪 ${member.name}は傷薬全体化で最高傷薬を使用！ LPが残っている味方全員のHPが${healAmount}回復！（残り${member.potions}個）`);
+        }
       } else {
-        const target = this.party.find(m => m.id === (command.targetId || member.id));
+        const target = this.getMemberById(command.targetId || member.id);
         if (target && target.lp > 0 && !target.isPetrified) {
           this.healMember(target, healAmount);
-          this.lastPlayerActionLog = `${member.name}は${target.name} に最高傷薬を使用！`;
-          this.log(`🧪 ${member.name}は${target.name}に最高傷薬を使用！ HPが${healAmount}回復！（残り${member.potions}個）`);
+          if (!this.silent) {
+            this.lastPlayerActionLog = `${member.name}は${target.name} に最高傷薬を使用！`;
+            this.log(`🧪 ${member.name}は${target.name}に最高傷薬を使用！ HPが${healAmount}回復！（残り${member.potions}個）`);
+          }
         }
       }
     }
@@ -1565,10 +1611,14 @@ export class BattleEngine {
     if (!skill?.breaksWeapon) return;
     if (wp.isSecondWeapon && !member.weapon2Broken) {
       member.weapon2Broken = true;
-      this.log(`💥 ${member.name}の${member.weapon2Name}は砕け散った！`);
+      if (!this.silent) {
+        this.log(`💥 ${member.name}の${member.weapon2Name}は砕け散った！`);
+      }
     } else if (!wp.isSecondWeapon && !member.weapon1Broken) {
       member.weapon1Broken = true;
-      this.log(`💥 ${member.name}の${member.weaponName}は砕け散った！`);
+      if (!this.silent) {
+        this.log(`💥 ${member.name}の${member.weaponName}は砕け散った！`);
+      }
     }
   }
 
@@ -1582,7 +1632,9 @@ export class BattleEngine {
       member.bp = Math.max(0, member.bp - this.getSkillBpCost(member, skill));
     }
     member.usedTwoHandedAttack = TWO_HANDED_WEAPONS.includes(wp.weaponType);
-    this.lastPlayerActionLog = `${member.name} の「${skill.name}」！`;
+    if (!this.silent) {
+      this.lastPlayerActionLog = `${member.name} の「${skill.name}」！`;
+    }
 
     if (skill.isCounter || skill.isStance) {
       member.usedTwoHandedAttack = false;
@@ -1593,7 +1645,9 @@ export class BattleEngine {
         weaponAtk: wp.weaponAtk,
         skillLevel: wp.skillLevel
       };
-      this.log(`🛡️ ${member.name}は「${skill.name}」の構えをとった！`);
+      if (!this.silent) {
+        this.log(`🛡️ ${member.name}は「${skill.name}」の構えをとった！`);
+      }
       return { keepRyuumyaku: false, checkVictory: false, allowShadowClone: false };
     }
 
@@ -1610,18 +1664,21 @@ export class BattleEngine {
         statOverride
       });
       const actual = this.healMember(member, healAmount);
-      const notes = [];
+      const notes = this.silent ? null : [];
       if (isBerserkSkill) {
-        notes.push(this.applyStatModifier(member, "str", 15, 3, true, member));
-        notes.push(this.applyStatModifier(member, "vit", 15, 3, true, member));
-        notes.push(this.applyStatModifier(member, "spd", 15, 3, true, member));
+        const s1 = this.applyStatModifier(member, "str", 15, 3, true, member);
+        const s2 = this.applyStatModifier(member, "vit", 15, 3, true, member);
+        const s3 = this.applyStatModifier(member, "spd", 15, 3, true, member);
+        if (notes) notes.push(s1, s2, s3);
       }
       if (skill.status === "berserk") {
         const bNote = this.applyBerserkStatus(member);
-        if (bNote) notes.push(bNote);
+        if (notes && bNote) notes.push(bNote);
       }
-      const extra = notes.filter(Boolean).join(" ");
-      this.log(`✨ ${member.name}の「${skill.name}」！ HPが${actual}回復した！${extra ? ` ${extra}` : ""}`);
+      if (!this.silent) {
+        const extra = notes.filter(Boolean).join(" ");
+        this.log(`✨ ${member.name}の「${skill.name}」！ HPが${actual}回復した！${extra ? ` ${extra}` : ""}`);
+      }
       this.breakWeaponIfNeeded(member, skill, wp);
       return { keepRyuumyaku: false, checkVictory: false, allowShadowClone: true };
     }
@@ -1639,10 +1696,12 @@ export class BattleEngine {
         for (const t of targets) {
           this.healMember(t, 0, { fullHeal: true });
         }
-        this.log(`✨ ${member.name}の「${skill.name}」！ LPが残っている味方全員のHPが全回復した！`);
+        if (!this.silent) {
+          this.log(`✨ ${member.name}の「${skill.name}」！ LPが残っている味方全員のHPが全回復した！`);
+        }
       } else {
-        const healResults = [];
-        const statusNotes = [];
+        const healResults = this.silent ? null : [];
+        const statusNotes = this.silent ? null : [];
         for (const t of targets) {
           const healAmount = this.computeActionHealAmount(member, skill, {
             isSpell: false,
@@ -1651,28 +1710,36 @@ export class BattleEngine {
             rndMax
           });
           const actual = this.healMember(t, healAmount);
-          healResults.push(`${t.name}:${actual}`);
+          if (healResults) healResults.push(`${t.name}:${actual}`);
           if (skill.status === "berserk" && !t.isDead) {
             const note = this.applyBerserkStatus(t);
-            if (note) statusNotes.push(note);
+            if (statusNotes && note) statusNotes.push(note);
           }
         }
-        const extraMsg = statusNotes.length > 0 ? ` ${statusNotes.join(" ")}` : "";
-        this.log(`✨ ${member.name}の「${skill.name}」！ 味方全体のHPが回復！（${healResults.join(" / ")}）${extraMsg}`);
+        if (!this.silent) {
+          const extraMsg = statusNotes.length > 0 ? ` ${statusNotes.join(" ")}` : "";
+          this.log(`✨ ${member.name}の「${skill.name}」！ 味方全体のHPが回復！（${healResults.join(" / ")}）${extraMsg}`);
+        }
       }
       this.breakWeaponIfNeeded(member, skill, wp);
       return { keepRyuumyaku: false, checkVictory: false, allowShadowClone: false };
     }
 
     if (skill.buff) {
-      const target = this.party.find(m => m.id === (command.targetId || member.id));
+      const target = this.getMemberById(command.targetId || member.id);
       if (target && !target.isDead && !target.isPetrified) {
-        this.log(`✨ ${member.name}の「${skill.name}」→ ${target.name}！`);
+        const modNotes = this.silent ? null : [];
         if (skill.buff === "mag") {
-          this.applyStatModifier(target, "mag", 5, 3, false, member);
+          const m = this.applyStatModifier(target, "mag", 5, 3, true, member);
+          if (modNotes) modNotes.push(m);
         } else if (skill.buff === "str_mag") {
-          this.applyStatModifier(target, "str", 5, 3, false, member);
-          this.applyStatModifier(target, "mag", 5, 3, false, member);
+          const m1 = this.applyStatModifier(target, "str", 5, 3, true, member);
+          const m2 = this.applyStatModifier(target, "mag", 5, 3, true, member);
+          if (modNotes) modNotes.push(m1, m2);
+        }
+        if (!this.silent) {
+          const suffix = modNotes.filter(Boolean).join(" ");
+          this.log(`✨ ${member.name}の「${skill.name}」→ ${target.name}！${suffix ? ` ${suffix}` : ""}`);
         }
       }
       this.breakWeaponIfNeeded(member, skill, wp);
@@ -1681,14 +1748,18 @@ export class BattleEngine {
 
     if (skill.stealth) {
       this.setTransformationState(member, "invisible");
-      this.log(`🪶 ${member.name}は「${skill.name}」で姿を隠した！`);
+      if (!this.silent) {
+        this.log(`🪶 ${member.name}は「${skill.name}」で姿を隠した！`);
+      }
       this.breakWeaponIfNeeded(member, skill, wp);
       return { keepRyuumyaku: false, checkVictory: false, allowShadowClone: false };
     }
 
     if (skill.phantom) {
       if (member.isPhantom) {
-        this.log(`💠 ${member.name}はすでに幻体状態のため「${skill.name}」は効果がなかった。`);
+        if (!this.silent) {
+          this.log(`💠 ${member.name}はすでに幻体状態のため「${skill.name}」は効果がなかった。`);
+        }
       } else {
         member.isPhantom = true;
         member.phantomHp = member.maxHp;
@@ -1696,7 +1767,9 @@ export class BattleEngine {
         if ((member.ryuumyakuBonus || 0) > 0) {
           member.ryuumyakuBonus = 0;
         }
-        this.log(`💠 ${member.name}は「${skill.name}」で自身の幻体を作り出した！（幻体HP:${member.phantomHp}）`);
+        if (!this.silent) {
+          this.log(`💠 ${member.name}は「${skill.name}」で自身の幻体を作り出した！（幻体HP:${member.phantomHp}）`);
+        }
       }
       this.breakWeaponIfNeeded(member, skill, wp);
       return { keepRyuumyaku: false, checkVictory: false, allowShadowClone: false };
@@ -1710,8 +1783,10 @@ export class BattleEngine {
         wp,
         bonusPower: 0
       });
-      this.lastPlayerActionLog = `${member.name}は「${skill.name}」の構えをとった！`;
-      this.log(`⏳ ${this.lastPlayerActionLog}（ターン終了時に発動）`);
+      if (!this.silent) {
+        this.lastPlayerActionLog = `${member.name}は「${skill.name}」の構えをとった！`;
+        this.log(`⏳ ${this.lastPlayerActionLog}（ターン終了時に発動）`);
+      }
       this.breakWeaponIfNeeded(member, skill, wp);
       return { keepRyuumyaku: true, checkVictory: false, allowShadowClone: false };
     }
@@ -1725,27 +1800,38 @@ export class BattleEngine {
     const isWeak = this.isSkillWeak(member, wp.weaponType, skill.attr);
     const isCritical = this.rollCritical(member);
     const dmg = this.computeAllyWeaponDamage(member, skill, wp, { isWeak, isCritical });
-    const tags = this.formatDamageTags(isCritical, isWeak);
     this.applyDamageToEnemy(member, dmg, { isWeak, isCritical });
-    if (skill.bp === 0 && dmg > 0 && member.abilities.includes("bp_charge")) {
+    if (skill.bp === 0 && dmg > 0 && this.hasAbility(member, "bp_charge")) {
       this.gainMemberBpByRate(member, 0.1, "BPチャージ");
     }
+    const extraNotes = this.silent ? null : [];
     if (skill.defDown) {
-      this.applyEnemyDebuff("def", member);
+      const m = this.applyEnemyDebuff("def", member, true);
+      if (extraNotes) extraNotes.push(m);
     }
     if (skill.debuff) {
-      this.applyEnemyDebuff(skill.debuff, member);
+      const m = this.applyEnemyDebuff(skill.debuff, member, true);
+      if (extraNotes) extraNotes.push(m);
     }
     if (skill.nextFirst) {
       this.moveMemberToNextTimelineFront(member);
     }
-    if (skill.drainHp) {
-      const healed = this.healMember(member, dmg);
-      this.log(`${member.name}の「${skill.name}」！ ${dmg.toLocaleString()}ダメージ＆HPが${healed.toLocaleString()}回復！${tags ? `（${tags}）` : ""}`);
-    } else {
-      this.log(`${member.name}の「${skill.name}」！ ${dmg.toLocaleString()}ダメージ！${tags ? `（${tags}）` : ""}`);
+    const leylineMsg = this.updateLeyline(skill.attr, false, true);
+    if (extraNotes && leylineMsg) extraNotes.push(leylineMsg);
+
+    if (!this.silent) {
+      const tags = this.formatDamageTags(isCritical, isWeak);
+      const extraText = extraNotes.filter(Boolean).join(" ");
+      const suffix = `${tags ? `（${tags}）` : ""}${extraText ? ` ${extraText}` : ""}`;
+      if (skill.drainHp) {
+        const healed = this.healMember(member, dmg);
+        this.log(`${member.name}の「${skill.name}」！ ${dmg.toLocaleString()}ダメージ＆HPが${healed.toLocaleString()}回復！${suffix}`);
+      } else {
+        this.log(`${member.name}の「${skill.name}」！ ${dmg.toLocaleString()}ダメージ！${suffix}`);
+      }
+    } else if (skill.drainHp) {
+      this.healMember(member, dmg);
     }
-    this.updateLeyline(skill.attr, false);
     this.clearInvisibility(member);
     this.breakWeaponIfNeeded(member, skill, wp);
     return { keepRyuumyaku: false, checkVictory: true, allowShadowClone: true };
@@ -1758,14 +1844,16 @@ export class BattleEngine {
     for (const m of this.party) {
       this.applyMagicShield(m, shieldConfig);
     }
-    this.log(logText);
+    if (!this.silent && logText) {
+      this.log(logText);
+    }
   }
 
   /**
    * 味方単体へ防御補助結界（水舞・エアスクリーン・金剛盾）を付与する共通ヘルパー
    */
   applyTargetDefenseShieldSpell(member, spell, command, shieldId, extraProps, buildLogText) {
-    const target = this.party.find(m => m.id === (command.targetId || member.id));
+    const target = this.getMemberById(command.targetId || member.id);
     if (!target || target.isDead || target.isPetrified) return;
     const duration = 3 + (member.abilities?.includes("extension") ? 2 : 0);
     this.applyMagicShield(target, {
@@ -1774,7 +1862,9 @@ export class BattleEngine {
       turns: duration,
       ...extraProps
     });
-    this.log(buildLogText(target, duration));
+    if (!this.silent) {
+      this.log(buildLogText(target, duration));
+    }
   }
 
   /**
@@ -1783,13 +1873,15 @@ export class BattleEngine {
   executeSpellAction(member, command, isShadowClone) {
     const spell = command.spell;
     member.actedThisTurn = true;
-    const LOG_WITH_TARGET_TYPES = new Set(["buff_str", "magic_heal", "magic_cure", "buff_stealth"]);
-    const targetForLog = LOG_WITH_TARGET_TYPES.has(spell.type)
-      ? this.party.find(m => m.id === (command.targetId || member.id))
-      : null;
-    this.lastPlayerActionLog = targetForLog
-      ? `${member.name}は${targetForLog.name} に「${spell.name}」！`
-      : `${member.name} の「${spell.name}」！`;
+    if (!this.silent) {
+      const LOG_WITH_TARGET_TYPES = new Set(["buff_str", "magic_heal", "magic_cure", "buff_stealth"]);
+      const targetForLog = LOG_WITH_TARGET_TYPES.has(spell.type)
+        ? this.getMemberById(command.targetId || member.id)
+        : null;
+      this.lastPlayerActionLog = targetForLog
+        ? `${member.name}は${targetForLog.name} に「${spell.name}」！`
+        : `${member.name} の「${spell.name}」！`;
+    }
 
     if (!isShadowClone) {
       member.bp = Math.max(0, member.bp - this.getSpellBpCost(member, spell));
@@ -1805,7 +1897,7 @@ export class BattleEngine {
         this.applyPartyBarrierSpell(
           member,
           { id: "fire_wall", name: spell.name, turns: 1, turnEndOnly: true },
-          `${member.name}は「${spell.name}」を展開した！`
+          this.silent ? "" : `${member.name}は「${spell.name}」を展開した！`
         );
         normalizeAttrs(spell).forEach(a => this.updateLeyline(a, false));
         if (spell.endTurnAllDmg && !isShadowClone) {
@@ -1824,7 +1916,7 @@ export class BattleEngine {
         this.applyPartyBarrierSpell(
           member,
           { id: "light_wall", name: spell.name, turns: 1, turnEndOnly: true },
-          `${member.name}は「${spell.name}」を展開した！`
+          this.silent ? "" : `${member.name}は「${spell.name}」を展開した！`
         );
         normalizeAttrs(spell).forEach(a => this.updateLeyline(a, false));
         if (spell.endTurnAllDmg && !isShadowClone) {
@@ -1843,16 +1935,18 @@ export class BattleEngine {
         this.applyPartyBarrierSpell(
           member,
           { id: "buff_missile_guard", name: spell.name, turns: duration },
-          `🌪️ ${member.name}は「${spell.name}」を唱えた！ 味方全体に射撃無効の風の結界を展開！（${duration}ターン継続）`
+          this.silent ? "" : `🌪️ ${member.name}は「${spell.name}」を唱えた！ 味方全体に射撃無効の風の結界を展開！（${duration}ターン継続）`
         );
         break;
       }
 
       case "buff_stealth": {
-        const target = this.party.find(m => m.id === (command.targetId || member.id));
+        const target = this.getMemberById(command.targetId || member.id);
         if (target && !target.isDead && !target.isPetrified && (!target.isInvisible || target.id === member.id)) {
           this.setTransformationState(target, "invisible");
-          this.log(`👻 ${member.name}は${target.name}に「${spell.name}」を唱えた！ ${target.name}は透明状態になった！`);
+          if (!this.silent) {
+            this.log(`👻 ${member.name}は${target.name}に「${spell.name}」を唱えた！ ${target.name}は透明状態になった！`);
+          }
         }
         break;
       }
@@ -1861,28 +1955,38 @@ export class BattleEngine {
         const lpCost = spell.lpCost || 1;
         const isImmortal = member.abilities?.includes("immortal");
         if (!isImmortal && member.lp <= lpCost) {
-          this.log(`⚠️ ${member.name}はLPが足りないため「${spell.name}」を使えない！`);
+          if (!this.silent) {
+            this.log(`⚠️ ${member.name}はLPが足りないため「${spell.name}」を使えない！`);
+          }
           break;
         }
         if (member.isPhantom) {
-          this.log(`💠 ${member.name}は幻体状態のため「${spell.name}」と併用できない！`);
+          if (!this.silent) {
+            this.log(`💠 ${member.name}は幻体状態のため「${spell.name}」と併用できない！`);
+          }
           break;
         }
         if (!isImmortal) {
           member.lp = Math.max(1, member.lp - lpCost);
         }
         this.setTransformationState(member, "wraith");
-        const lpNote = isImmortal ? "（不老不死によりLP消費なし）" : `（LP-${lpCost} / 残LP:${member.lp}）`;
-        this.log(`👻 ${member.name}は「${spell.name}」を唱え霊体化した！ 物理攻撃ダメージを無効化する！${lpNote}`);
+        if (!this.silent) {
+          const lpNote = isImmortal ? "（不老不死によりLP消費なし）" : `（LP-${lpCost} / 残LP:${member.lp}）`;
+          this.log(`👻 ${member.name}は「${spell.name}」を唱え霊体化した！ 物理攻撃ダメージを無効化する！${lpNote}`);
+        }
         break;
       }
 
       case "buff_shadow_servant":
         if (member.isPhantom) {
-          this.log(`💠 ${member.name}は幻体状態のため「${spell.name}」と併用できない！`);
+          if (!this.silent) {
+            this.log(`💠 ${member.name}は幻体状態のため「${spell.name}」と併用できない！`);
+          }
         } else {
           this.setTransformationState(member, "shadow");
-          this.log(`👥 ${member.name}は「${spell.name}」を唱えた！ 影分身が現れた！`);
+          if (!this.silent) {
+            this.log(`👥 ${member.name}は「${spell.name}」を唱えた！ 影分身が現れた！`);
+          }
         }
         break;
 
@@ -1891,10 +1995,12 @@ export class BattleEngine {
       case "buff_claw_extend": {
         const hadSame = member.createdWeapon?.id === SPELL_CREATED_WEAPONS[spell.type]?.id;
         this.equipCreatedWeapon(member, spell.type);
-        const equipNote = hadSame ? "" : ` ${member.createdWeapon.icon}${member.name}は「${member.createdWeapon.name}」を生成した！`;
+        const equipNote = (!this.silent && !hadSame)
+          ? ` ${member.createdWeapon.icon}${member.name}は「${member.createdWeapon.name}」を生成した！`
+          : "";
 
         if (this.rollBlindMiss(member, spell.name)) {
-          if (equipNote) this.log(equipNote.trim());
+          if (!this.silent && equipNote) this.log(equipNote.trim());
           this.clearInvisibility(member);
           break;
         }
@@ -1903,11 +2009,13 @@ export class BattleEngine {
         const isWeak = this.isSpellWeak(member, weakKeys);
         const isCritical = this.rollCritical(member);
         const dmg = this.computeAllySpellDamage(member, spell, spellAttrs, { isWeak, isCritical });
-        const tags = this.formatDamageTags(isCritical, isWeak);
         this.applyDamageToEnemy(member, dmg, { isWeak, isCritical });
 
         this.equipCreatedWeapon(member, spell.type);
-        this.log(`${member.name}の「${spell.name}」！ ${dmg.toLocaleString()}ダメージ！${tags ? `（${tags}）` : ""}${equipNote}`);
+        if (!this.silent) {
+          const tags = this.formatDamageTags(isCritical, isWeak);
+          this.log(`${member.name}の「${spell.name}」！ ${dmg.toLocaleString()}ダメージ！${tags ? `（${tags}）` : ""}${equipNote}`);
+        }
 
         spellAttrs.forEach(a => this.updateLeyline(a, false));
         this.clearInvisibility(member);
@@ -1915,27 +2023,36 @@ export class BattleEngine {
       }
 
       case "buff_str": {
-        const target = this.party.find(m => m.id === (command.targetId || member.id));
+        const target = this.getMemberById(command.targetId || member.id);
         if (target && !target.isDead && !target.isPetrified) {
-          this.log(`✨ ${member.name}は${target.name}に「${spell.name}」を唱えた！`);
-          this.applyStatModifier(target, "str", 5, 3, false, member);
+          const modMsg = this.applyStatModifier(target, "str", 5, 3, true, member);
+          if (!this.silent) {
+            this.log(`✨ ${member.name}は${target.name}に「${spell.name}」を唱えた！ ${modMsg}`);
+          }
         }
         break;
       }
 
       case "buff_ryuumyaku":
         if (member.isPhantom) {
-          this.log(`💠 ${member.name}は幻体状態のため「${spell.name}」と併用できない！`);
+          if (!this.silent) {
+            this.log(`💠 ${member.name}は幻体状態のため「${spell.name}」と併用できない！`);
+          }
           return { keepRyuumyaku: false, checkVictory: false, allowShadowClone: true };
         }
         member.ryuumyakuBonus = (member.ryuumyakuBonus || 0) + 5;
-        this.log(`🐉 ${member.name}は「${spell.name}」を唱えた！ 全能力が上昇！（累積+${member.ryuumyakuBonus} / 上限100）`);
+        if (!this.silent) {
+          this.log(`🐉 ${member.name}は「${spell.name}」を唱えた！ 全能力が上昇！（累積+${member.ryuumyakuBonus} / 上限100）`);
+        }
         return { keepRyuumyaku: true, checkVictory: false, allowShadowClone: true };
 
-      case "buff_spd":
-        this.log(`✨ ${member.name}は「${spell.name}」を唱えた！`);
-        this.applyStatModifier(member, "spd", 3, 3, false, member);
+      case "buff_spd": {
+        const modMsg = this.applyStatModifier(member, "spd", 3, 3, true, member);
+        if (!this.silent) {
+          this.log(`✨ ${member.name}は「${spell.name}」を唱えた！ ${modMsg}`);
+        }
         break;
+      }
 
       case "buff_water_dance":
         this.applyTargetDefenseShieldSpell(
@@ -1962,10 +2079,12 @@ export class BattleEngine {
         break;
 
       case "buff_revive": {
-        const target = this.party.find(m => m.id === (command.targetId || member.id));
+        const target = this.getMemberById(command.targetId || member.id);
         if (target && !target.isDead && !target.isPetrified && target.lp > 0) {
           this.setTransformationState(target, "reviver");
-          this.log(`🔥 ${member.name}は${target.name}に「${spell.name}」を唱えた！ ${target.name}に不死鳥の加護が宿った！`);
+          if (!this.silent) {
+            this.log(`🔥 ${member.name}は${target.name}に「${spell.name}」を唱えた！ ${target.name}に不死鳥の加護が宿った！`);
+          }
         }
         break;
       }
@@ -1977,7 +2096,9 @@ export class BattleEngine {
           permanent: true,
           power: spell.power || 25
         });
-        this.log(`🔥 ${member.name}は「${spell.name}」を唱えた！ 炎の結界を纏った！`);
+        if (!this.silent) {
+          this.log(`🔥 ${member.name}は「${spell.name}」を唱えた！ 炎の結界を纏った！`);
+        }
         break;
 
       case "buff_sword_barrier": {
@@ -1987,7 +2108,9 @@ export class BattleEngine {
           name: spell.name,
           turns: duration
         });
-        this.log(`⚔️ ${member.name}は「${spell.name}」を唱えた！ 斬撃ダメージを無効化する！（${duration}ターン継続）`);
+        if (!this.silent) {
+          this.log(`⚔️ ${member.name}は「${spell.name}」を唱えた！ 斬撃ダメージを無効化する！（${duration}ターン継続）`);
+        }
         break;
       }
 
@@ -1995,24 +2118,28 @@ export class BattleEngine {
         const wasActive = this.quickTimeTurns > 0;
         this.quickTimeTurns = 3; // 使用ターン + 次ターン + 翌々ターン
         this.refreshNextTimeline();
-        this.log(
-          wasActive
-            ? `⏱️ ${member.name}は「${spell.name}」を唱えた！ 時の加速効果が再設定された！`
-            : `⏱️ ${member.name}は「${spell.name}」を唱えた！ 次ターンから味方全員が先制行動する！`
-        );
+        if (!this.silent) {
+          this.log(
+            wasActive
+              ? `⏱️ ${member.name}は「${spell.name}」を唱えた！ 時の加速効果が再設定された！`
+              : `⏱️ ${member.name}は「${spell.name}」を唱えた！ 次ターンから味方全員が先制行動する！`
+          );
+        }
         break;
       }
 
       case "magic_heal": {
-        const target = this.party.find(m => m.id === (command.targetId || member.id));
+        const target = this.getMemberById(command.targetId || member.id);
         if (target && !target.isPetrified && target.lp > 0) {
-          let healText = "";
           if (spell.fullHeal) {
             this.healMember(target, 0, { fullHeal: true });
-            healText = "HPが全回復";
             const curedList = this.cureMemberStatuses(target, { cureAll: true });
-            if (curedList.length > 0) {
-              healText += `＆状態異常（${curedList.join("・")}）回復`;
+            if (!this.silent) {
+              let healText = "HPが全回復";
+              if (curedList.length > 0) {
+                healText += `＆状態異常（${curedList.join("・")}）回復`;
+              }
+              this.log(`✨ ${member.name}は${target.name}に「${spell.name}」を唱えた！ ${healText}！`);
             }
           } else {
             const healAmount = this.computeActionHealAmount(member, spell, {
@@ -2021,15 +2148,17 @@ export class BattleEngine {
               attr: normalizeAttrs(spell).join("・")
             });
             const actual = this.healMember(target, healAmount);
-            healText = `HPが${actual}回復`;
-            if (Array.isArray(spell.cureStatus) && spell.cureStatus.length > 0) {
-              const curedList = this.cureMemberStatuses(target, { cureList: spell.cureStatus });
+            const curedList = Array.isArray(spell.cureStatus) && spell.cureStatus.length > 0
+              ? this.cureMemberStatuses(target, { cureList: spell.cureStatus })
+              : [];
+            if (!this.silent) {
+              let healText = `HPが${actual}回復`;
               if (curedList.length > 0) {
                 healText += `＆${curedList.join("・")}回復`;
               }
+              this.log(`✨ ${member.name}は${target.name}に「${spell.name}」を唱えた！ ${healText}！`);
             }
           }
-          this.log(`✨ ${member.name}は${target.name}に「${spell.name}」を唱えた！ ${healText}！`);
         }
         break;
       }
@@ -2037,7 +2166,7 @@ export class BattleEngine {
       case "magic_heal_all": {
         const targets = this.party.filter(m => !m.isDead && !m.isPetrified && m.lp > 0);
         const spellAttrStr = normalizeAttrs(spell).join("・");
-        const results = [];
+        const results = this.silent ? null : [];
         for (const t of targets) {
           const healAmount = this.computeActionHealAmount(member, spell, {
             isSpell: true,
@@ -2046,24 +2175,30 @@ export class BattleEngine {
           });
           const actual = this.healMember(t, healAmount);
           const curedList = spell.cureAll ? this.cureMemberStatuses(t, { cureAll: true }) : [];
-          const cureSuffix = curedList.length > 0 ? `(治療:${curedList.join("・")})` : "";
-          results.push(`${t.name}:${actual}${cureSuffix}`);
+          if (results) {
+            const cureSuffix = curedList.length > 0 ? `(治療:${curedList.join("・")})` : "";
+            results.push(`${t.name}:${actual}${cureSuffix}`);
+          }
         }
-        this.log(`✨ ${member.name}の「${spell.name}」！ 味方全体のHPが回復！（${results.join(" / ")}）`);
+        if (!this.silent) {
+          this.log(`✨ ${member.name}の「${spell.name}」！ 味方全体のHPが回復！（${results.join(" / ")}）`);
+        }
         break;
       }
 
       case "magic_cure": {
-        const target = this.party.find(m => m.id === (command.targetId || member.id));
+        const target = this.getMemberById(command.targetId || member.id);
         if (target && !target.isDead && !target.isPetrified && target.lp > 0) {
           const curedList = this.cureMemberStatuses(target, {
             cureAll: true,
             cureExcept: spell.cureAllExcept || []
           });
-          const resultText = curedList.length > 0
-            ? `状態異常（${curedList.join("・")}）が回復した！`
-            : "しかし治す状態異常がなかった。";
-          this.log(`✨ ${member.name}は${target.name}に「${spell.name}」を唱えた！ ${resultText}`);
+          if (!this.silent) {
+            const resultText = curedList.length > 0
+              ? `状態異常（${curedList.join("・")}）が回復した！`
+              : "しかし治す状態異常がなかった。";
+            this.log(`✨ ${member.name}は${target.name}に「${spell.name}」を唱えた！ ${resultText}`);
+          }
         }
         break;
       }
@@ -2073,36 +2208,60 @@ export class BattleEngine {
         const isWeak = this.isSpellWeak(member, spellAttrs);
         const isCritical = this.rollCritical(member);
         const dmg = this.computeAllySpellDamage(member, spell, spellAttrs, { isWeak, isCritical });
-        const tags = this.formatDamageTags(isCritical, isWeak);
         this.applyDamageToEnemy(member, dmg, { isWeak, isCritical });
+
+        const extraNotes = this.silent ? null : [];
         if (spell.clearLeyline) {
           this.leyline = "none";
-          this.log(`${member.name}の「ファイアストーム」！ ${dmg.toLocaleString()}ダメージ＆地相消滅！${tags ? `（${tags}）` : ""}`);
-        } else if (spell.drainHp) {
-          const healed = this.healMember(member, dmg);
-          this.log(`${member.name}の「${spell.name}」！ ${dmg.toLocaleString()}ダメージ＆HPが${healed.toLocaleString()}回復！${tags ? `（${tags}）` : ""}`);
-          spellAttrs.forEach(a => this.updateLeyline(a, false));
         } else {
-          this.log(`${member.name}の「${spell.name}」！ ${dmg.toLocaleString()}ダメージ！${tags ? `（${tags}）` : ""}`);
-          spellAttrs.forEach(a => this.updateLeyline(a, false));
+          spellAttrs.forEach(a => {
+            const msg = this.updateLeyline(a, false, true);
+            if (extraNotes) extraNotes.push(msg);
+          });
         }
         if (spell.defDown) {
-          this.applyEnemyDebuff("def", member);
+          const msg = this.applyEnemyDebuff("def", member, true);
+          if (extraNotes) extraNotes.push(msg);
         }
         if (spell.debuff) {
-          this.applyEnemyDebuff(spell.debuff, member);
+          const msg = this.applyEnemyDebuff(spell.debuff, member, true);
+          if (extraNotes) extraNotes.push(msg);
         }
+
+        if (!this.silent) {
+          const tags = this.formatDamageTags(isCritical, isWeak);
+          const extraText = extraNotes.filter(Boolean).join(" ");
+          const suffix = `${tags ? `（${tags}）` : ""}${extraText ? ` ${extraText}` : ""}`;
+          if (spell.clearLeyline) {
+            this.log(`${member.name}の「ファイアストーム」！ ${dmg.toLocaleString()}ダメージ＆地相消滅！${suffix}`);
+          } else if (spell.drainHp) {
+            const healed = this.healMember(member, dmg);
+            this.log(`${member.name}の「${spell.name}」！ ${dmg.toLocaleString()}ダメージ＆HPが${healed.toLocaleString()}回復！${suffix}`);
+          } else {
+            this.log(`${member.name}の「${spell.name}」！ ${dmg.toLocaleString()}ダメージ！${suffix}`);
+          }
+        } else if (spell.drainHp) {
+          this.healMember(member, dmg);
+        }
+
         this.clearInvisibility(member);
         break;
       }
 
       case "magic_debuff": {
-        this.log(`🌑 ${member.name}の「${spell.name}」！`);
+        const extraNotes = this.silent ? null : [];
         if (spell.debuff) {
-          this.applyEnemyDebuff(spell.debuff, member);
+          const msg = this.applyEnemyDebuff(spell.debuff, member, true);
+          if (extraNotes) extraNotes.push(msg);
         }
-        const spellAttrs = normalizeAttrs(spell);
-        spellAttrs.forEach(a => this.updateLeyline(a, false));
+        normalizeAttrs(spell).forEach(a => {
+          const msg = this.updateLeyline(a, false, true);
+          if (extraNotes) extraNotes.push(msg);
+        });
+        if (!this.silent) {
+          const extraText = extraNotes.filter(Boolean).join(" ");
+          this.log(`🌑 ${member.name}の「${spell.name}」！${extraText ? ` ${extraText}` : ""}`);
+        }
         this.clearInvisibility(member);
         break;
       }
@@ -2125,23 +2284,23 @@ export class BattleEngine {
     if (participants.length < 2) return;
 
     const participantMembers = participants
-      .map(pActor => this.party.find(m => m.id === pActor.id))
+      .map(pActor => this.getMemberById(pActor.id))
       .filter(Boolean);
     const hasUnitedDamageBoost = participantMembers.some(m => m.abilities.includes("united_attack_damage_boost"));
     const hasUnitedFreebie = participantMembers.some(m => m.abilities.includes("united_attack_freebie"));
     const hasCashback = participantMembers.some(m => m.abilities.includes("cashback"));
 
     let totalDmg = 0;
-    const usedSkillLogs = [];
+    const usedSkillLogs = this.silent ? null : [];
     const usedAttrs = [];
     const pickStrongest = (list) =>
       [...list].sort((a, b) => (b.power * (b.count || 1)) - (a.power * (a.count || 1)))[0];
 
     for (const pActor of participants) {
-      const pMem = this.party.find(m => m.id === pActor.id);
+      const pMem = this.getMemberById(pActor.id);
       pMem.counterStance = null;
       const shadowHits = pMem.hasShadowServant ? 2 : 1;
-      const shadowTag = pMem.hasShadowServant ? "×2" : "";
+      const shadowTag = (!this.silent && pMem.hasShadowServant) ? "×2" : "";
       const isOdSkill = (s) => s.power > 0 && !s.healAll && !s.buff && !s.breaksWeapon;
       const validSkills1 = pMem.weapon1Broken ? [] : pMem.skills.filter(s => s.weaponSlot !== 2 && isOdSkill(s));
       const validSkills2 = pMem.weapon2Broken ? [] : pMem.skills.filter(s => s.weaponSlot === 2 && isOdSkill(s));
@@ -2156,7 +2315,7 @@ export class BattleEngine {
         const wp = this.getSkillWeaponParams(pMem, skill);
         pMem.usedTwoHandedAttack = TWO_HANDED_WEAPONS.includes(wp.weaponType);
         if (pMem.isBlinded && Math.random() < 0.5) {
-          usedSkillLogs.push(`${pMem.name}(${skill.name}:暗闇ミス)`);
+          if (usedSkillLogs) usedSkillLogs.push(`${pMem.name}(${skill.name}:暗闇ミス)`);
         } else {
           for (let h = 0; h < shadowHits; h++) {
             const isWeak = this.isSkillWeak(pMem, wp.weaponType, skill.attr);
@@ -2174,7 +2333,7 @@ export class BattleEngine {
             }
             totalDmg += dmg;
           }
-          usedSkillLogs.push(`${pMem.name}(${skill.name}${shadowTag})`);
+          if (usedSkillLogs) usedSkillLogs.push(`${pMem.name}(${skill.name}${shadowTag})`);
           usedAttrs.push(skill.attr);
         }
       } else {
@@ -2184,7 +2343,7 @@ export class BattleEngine {
           const spell = pickStrongest(attackSpells);
           const spellAttrs = normalizeAttrs(spell);
           if (pMem.isBlinded && Math.random() < 0.5) {
-            usedSkillLogs.push(`${pMem.name}(${spell.name}:暗闇ミス)`);
+            if (usedSkillLogs) usedSkillLogs.push(`${pMem.name}(${spell.name}:暗闇ミス)`);
           } else {
             for (let h = 0; h < shadowHits; h++) {
               const isWeak = this.isSpellWeak(pMem, spellAttrs);
@@ -2201,7 +2360,7 @@ export class BattleEngine {
               totalDmg += dmg;
             }
           }
-          usedSkillLogs.push(`${pMem.name}(${spell.name}${shadowTag})`);
+          if (usedSkillLogs) usedSkillLogs.push(`${pMem.name}(${spell.name}${shadowTag})`);
           usedAttrs.push(spellAttrs.join("・"));
         }
       }
@@ -2217,16 +2376,18 @@ export class BattleEngine {
     let odNote = "";
     if (isFreebieTriggered) {
       this.odGauge = 100;
-      odNote = "（たまに連携消費なしでゲージ維持！）";
+      if (!this.silent) odNote = "（たまに連携消費なしでゲージ維持！）";
     } else {
       this.odGauge = hasCashback ? 20 : 0;
-      if (hasCashback) {
+      if (hasCashback && !this.silent) {
         odNote = "（キャッシュバックで連携ゲージ20返還！）";
       }
     }
     this.odUsedCount++;
-    this.lastPlayerActionLog = `⚡ ${participants.length} 連携発動（${usedSkillLogs.join(" → ")}）！`;
-    this.log(`⚡ ${participants.length}連携発動（${usedSkillLogs.join(" → ")}）！ 合計 ${totalDmg.toLocaleString()}ダメージ！${odNote}`);
+    if (!this.silent) {
+      this.lastPlayerActionLog = `⚡ ${participants.length} 連携発動（${usedSkillLogs.join(" → ")}）！`;
+      this.log(`⚡ ${participants.length}連携発動（${usedSkillLogs.join(" → ")}）！ 合計 ${totalDmg.toLocaleString()}ダメージ！${odNote}`);
+    }
     for (const attr of usedAttrs) {
       this.updateLeyline(attr, false);
     }
@@ -2249,18 +2410,20 @@ export class BattleEngine {
       wpnType = member.weaponType;
       wpnAtk = member.weaponAtk;
       wpnLv = member.skillLevel;
-      attackLabel = `通常攻撃（${member.weaponName}）`;
+      if (!this.silent) attackLabel = `通常攻撃（${member.weaponName}）`;
     } else if (useWeapon2) {
       wpnType = member.weapon2Type;
       wpnAtk = member.weapon2Atk;
       wpnLv = member.weapon2SkillLevel || 10;
-      attackLabel = `通常攻撃（${member.weapon2Name}）`;
+      if (!this.silent) attackLabel = `通常攻撃（${member.weapon2Name}）`;
     }
 
     member.usedTwoHandedAttack = TWO_HANDED_WEAPONS.includes(wpnType);
     member.counterStance = null;
     if (this.rollBlindMiss(member, attackLabel)) {
-      this.lastPlayerActionLog = `${member.name}は暗闇で「${attackLabel}」を外した！`;
+      if (!this.silent) {
+        this.lastPlayerActionLog = `${member.name}は暗闇で「${attackLabel}」を外した！`;
+      }
       this.clearInvisibility(member);
       return { keepRyuumyaku: false, checkVictory: false, allowShadowClone: true };
     }
@@ -2288,10 +2451,12 @@ export class BattleEngine {
       leylineState: this.leyline,
       skillAttr: "none"
     });
-    const tags = this.formatDamageTags(isCritical, isWeak);
     this.applyDamageToEnemy(member, dmg, { isWeak, isCritical });
-    this.lastPlayerActionLog = `${member.name} の「${attackLabel}」！`;
-    this.log(`${member.name}の「${attackLabel}」！ ${dmg.toLocaleString()}ダメージ！${tags ? `（${tags}）` : ""}`);
+    if (!this.silent) {
+      const tags = this.formatDamageTags(isCritical, isWeak);
+      this.lastPlayerActionLog = `${member.name} の「${attackLabel}」！`;
+      this.log(`${member.name}の「${attackLabel}」！ ${dmg.toLocaleString()}ダメージ！${tags ? `（${tags}）` : ""}`);
+    }
     this.clearInvisibility(member);
     return { keepRyuumyaku: false, checkVictory: true, allowShadowClone: true };
   }
@@ -2313,8 +2478,8 @@ export class BattleEngine {
           this.sevenChainTriggered = true;
           this.refreshNextTimeline();
         }
-        const logText = `七英雄の「${chainAction.chainDisplayName}」！`;
-        this.log(logText);
+        const logText = this.silent ? "" : `七英雄の「${chainAction.chainDisplayName}」！`;
+        if (!this.silent) this.log(logText);
         return { heroData, action: chainAction, logText };
       }
     }
@@ -2339,8 +2504,8 @@ export class BattleEngine {
       }
       if (!action) action = heroData.actions[0];
     }
-    const logText = `${heroData.name}の「${action.name}」！`;
-    this.log(logText);
+    const logText = this.silent ? "" : `${heroData.name}の「${action.name}」！`;
+    if (!this.silent) this.log(logText);
     return { heroData, action, logText };
   }
 
@@ -2353,8 +2518,10 @@ export class BattleEngine {
       return;
     }
     if (action.dispel) {
-      this.dispelAllBuffs();
-      this.updateLeyline(action.attr, true);
+      const dispelMsg = this.dispelAllBuffs(true);
+      if (dispelMsg) this.appendToLastLog(dispelMsg);
+      const leylineMsg = this.updateLeyline(action.attr, true, true);
+      if (leylineMsg) this.appendToLastLog(leylineMsg);
       return;
     }
     const aliveMembers = this.party.filter(m => !m.isDead && !m.isPetrified);
@@ -2368,8 +2535,10 @@ export class BattleEngine {
     if (action.status === "marionette") {
       const puppetTarget = this.pickTargetByAggro(aliveMembers);
       const others = aliveMembers.filter(m => m.id !== puppetTarget.id);
-      const allTargets = [puppetTarget, ...others];
-      this.appendToLastLog(`→ ${allTargets.map(m => m.name).join("、")}！`);
+      if (!this.silent) {
+        const allTargets = [puppetTarget, ...others];
+        this.appendToLastLog(`→ ${allTargets.map(m => m.name).join("、")}！`);
+      }
       this.applyEnemyHit(heroData, { ...action, status: "puppet_target" }, puppetTarget, true);
       if (this.checkWipeout()) return;
       for (const m of others) {
@@ -2380,7 +2549,9 @@ export class BattleEngine {
       const targets = action.aoe
         ? targetableMembers
         : this.getAffectedTargets(targetableMembers, this.pickTargetByAggro(aliveMembers), action.rangeType);
-      this.appendToLastLog(`→ ${targets.map(m => m.name).join("、")}！`);
+      if (!this.silent) {
+        this.appendToLastLog(`→ ${targets.map(m => m.name).join("、")}！`);
+      }
       for (const m of targets) {
         this.applyEnemyHit(heroData, action, m, true, isEnemyChain);
         if (this.checkWipeout()) return;
@@ -2396,11 +2567,14 @@ export class BattleEngine {
       if (!target) {
         target = this.pickTargetByAggro(aliveMembers);
       }
-      this.appendToLastLog(`→ ${target.name}！`);
+      if (!this.silent) {
+        this.appendToLastLog(`→ ${target.name}！`);
+      }
       this.applyEnemyHit(heroData, action, target, false, isEnemyChain);
       if (this.checkWipeout()) return;
     }
-    this.updateLeyline(action.attr, true);
+    const leylineMsg = this.updateLeyline(action.attr, true, true);
+    if (leylineMsg) this.appendToLastLog(leylineMsg);
   }
 
   /**
@@ -2409,8 +2583,10 @@ export class BattleEngine {
   executeMarionetteAction(attacker) {
     const puppetTarget = this.party.find(m => m.isPuppetTarget && !m.isDead && !m.isPetrified);
     if (!puppetTarget) {
-      this.lastPlayerActionLog = `🧵 操られ状態の${attacker.name} は対象がいないため何もしなかった。`;
-      this.log(this.lastPlayerActionLog);
+      if (!this.silent) {
+        this.lastPlayerActionLog = `🧵 操られ状態の${attacker.name} は対象がいないため何もしなかった。`;
+        this.log(this.lastPlayerActionLog);
+      }
       return;
     }
     this.performRandomAllyAttack(attacker, puppetTarget, "操られ");
@@ -2433,8 +2609,10 @@ export class BattleEngine {
       this.performRandomAllyAttack(attacker, target, stateLabel);
       return;
     }
-    this.lastPlayerActionLog = `💫 ${stateLabel}状態の${attacker.name} は攻撃対象がいないため何もしなかった。`;
-    this.log(this.lastPlayerActionLog);
+    if (!this.silent) {
+      this.lastPlayerActionLog = `💫 ${stateLabel}状態の${attacker.name} は攻撃対象がいないため何もしなかった。`;
+      this.log(this.lastPlayerActionLog);
+    }
   }
 
   /**
@@ -2560,13 +2738,17 @@ export class BattleEngine {
       targets = this.getAffectedTargets(otherTargetable, primaryTarget, area);
     }
 
-    const targetNamesText = targets.map(t => t.name).join("、");
-    this.lastPlayerActionLog = `💫 ${stateLabel}状態の${attacker.name}が${targetNamesText} に「${actionName}」！`;
-    this.log(this.lastPlayerActionLog);
+    if (!this.silent) {
+      const targetNamesText = targets.map(t => t.name).join("、");
+      this.lastPlayerActionLog = `💫 ${stateLabel}状態の${attacker.name}が${targetNamesText} に「${actionName}」！`;
+      this.log(this.lastPlayerActionLog);
+    }
 
     for (const target of targets) {
       if (isPhys && attacker.isBlinded && Math.random() < 0.5) {
-        this.log(`🕶️ ${attacker.name}は暗闇で目が見えず${target.name}への「${actionName}」を外した！`);
+        if (!this.silent) {
+          this.log(`🕶️ ${attacker.name}は暗闇で目が見えず${target.name}への「${actionName}」を外した！`);
+        }
         continue;
       }
       this.applyDamageToAlly({
@@ -2591,18 +2773,23 @@ export class BattleEngine {
     if (chosenAction?.clearLeyline) {
       if (this.leyline !== "none") {
         this.leyline = "none";
-        this.log("✨ ファイアストームにより地相が消滅した！");
+        if (!this.silent) {
+          this.log("✨ ファイアストームにより地相が消滅した！");
+        }
       }
     } else {
       for (const a of normalizeAttrs(chosenAction)) {
-        this.updateLeyline(a, false);
+        const leylineMsg = this.updateLeyline(a, false, true);
+        if (leylineMsg && !this.silent) this.appendToLastLog(leylineMsg);
       }
     }
 
     this.clearInvisibility(attacker);
     if ((attacker.ryuumyakuBonus || 0) > 0) {
       attacker.ryuumyakuBonus = 0;
-      this.log(`🐉 ${attacker.name}の竜脈効果が切れた。`);
+      if (!this.silent) {
+        this.log(`🐉 ${attacker.name}の竜脈効果が切れた。`);
+      }
     }
   }
 
@@ -2657,7 +2844,9 @@ export class BattleEngine {
     const effectiveBlockRate = target.shieldBlockRate * (1 + shieldBonus);
     if (Math.random() < effectiveBlockRate) {
       if (target.shieldIsGarder) {
-        this.recentDefenses.push({ memberId: target.id, type: "garder", icon: "🛡️" });
+        if (!this.silent) {
+          this.recentDefenses.push({ memberId: target.id, type: "garder", icon: "🛡️" });
+        }
         return { isGarderBlocked: true, isShieldActivated: false };
       }
       return { isGarderBlocked: false, isShieldActivated: true };
@@ -2678,7 +2867,7 @@ export class BattleEngine {
         target.isPhantom = false;
         return {
           survived: false,
-          knockedOutMsg: `💠 ${target.name}の幻体が消滅し、本体に戻った！`
+          knockedOutMsg: this.silent ? "" : `💠 ${target.name}の幻体が消滅し、本体に戻った！`
         };
       }
       return { survived: false, knockedOutMsg: "" };
@@ -2719,25 +2908,38 @@ export class BattleEngine {
     onAfterMitigations = null,
     onDamageApplied = null
   }) {
-    const prefix = isMultiTarget ? "" : "→ ";
-    const attackSubject = isMultiTarget ? `「${actionName}」` : `${attackerName}の「${actionName}」`;
-    const lineSegments = [];
+    const silent = this.silent;
+    const prefix = "";
+    const attackSubject = silent ? "" : (isMultiTarget ? `「${actionName}」` : `${attackerName}の「${actionName}」`);
+    const lineSegments = silent ? null : [];
+    const emptyAborted = { lineSegments: EMPTY_SEGMENTS, aborted: true };
+    const isAllyAttack = isMultiTarget === "ALLY_ATTACK";
+    const emitImmediate = (msg) => {
+      if (silent) return;
+      if (isAllyAttack) {
+        this.log(msg);
+      } else {
+        this.appendToLastLog(msg);
+      }
+    };
 
     // 戦闘不能中キャラクターの巻き込み処理
     if (target.isDead) {
       if (hasDamage && target.lp > 0) {
         if (target.abilities?.includes("immortal")) {
-          this.log(`🛡️ 戦闘不能中の${target.name}が巻き込まれたが「不老不死」でLPは減少しなかった！`);
-          return { lineSegments: [], aborted: true };
+          if (!silent) emitImmediate(`🛡️ 戦闘不能中の${target.name}が巻き込まれたが「不老不死」でLPは減少しなかった！`);
+          return emptyAborted;
         }
         target.lp = Math.max(0, target.lp - 1);
-        if (target.lp === 0) {
-          this.log(`🪦 戦闘不能中の${target.name}が巻き込まれLPが0になり死亡した！（回復不能）`);
-        } else {
-          this.log(`💔 戦闘不能中の${target.name}が巻き込まれLPが1減少！（残LP: ${target.lp}）`);
+        if (!silent) {
+          if (target.lp === 0) {
+            emitImmediate(`🪦 戦闘不能中の${target.name}が巻き込まれLPが0になり死亡した！（回復不能）`);
+          } else {
+            emitImmediate(`💔 戦闘不能中の${target.name}が巻き込まれLPが1減少！（残LP: ${target.lp}）`);
+          }
         }
       }
-      return { lineSegments: [], aborted: true };
+      return emptyAborted;
     }
 
     const attrList = normalizeAttrs(attrs);
@@ -2746,15 +2948,19 @@ export class BattleEngine {
     const isPurePhysical = isPhys && !action?.isSpellTech && attrList.every(a => !a || a === "none");
     if (hasDamage && target.hasShadowServant && isPurePhysical) {
       target.hasShadowServant = false;
-      this.recentDefenses.push({ memberId: target.id, type: "shadow", icon: "👥" });
-      this.log(`👥 ${target.name}の影分身が身代わりになり${attackSubject}を無効化して消滅した！`);
-      return { lineSegments: [], aborted: true };
+      if (!silent) {
+        this.recentDefenses.push({ memberId: target.id, type: "shadow", icon: "👥" });
+        emitImmediate(`👥 ${target.name}の影分身が身代わりになり${attackSubject}を無効化して消滅した！`);
+      }
+      return emptyAborted;
     }
 
     // 見切り回避判定
     if (this.canEvade(target) && Array.isArray(target.evasions) && actionKeys.some(k => target.evasions.includes(k))) {
-      this.recentDefenses.push({ memberId: target.id, type: "evade", icon: "👁️" });
-      return { lineSegments: [], aborted: true };
+      if (!silent) {
+        this.recentDefenses.push({ memberId: target.id, type: "evade", icon: "👁️" });
+      }
+      return emptyAborted;
     }
 
     // 見切り閃き・ソウルスティール・ライフスティール等の敵固有事前判定
@@ -2766,9 +2972,11 @@ export class BattleEngine {
     // 恩寵・各種結界による無効化判定
     const blessing = this.checkElementalBlessing(target, attrList);
     if (blessing) {
-      this.recentDefenses.push({ memberId: target.id, type: "grace", icon: blessing.icon });
-      this.log(`${blessing.icon} ${target.name}は「${blessing.name}」で${attackSubject}を無効化した！`);
-      return { lineSegments: [], aborted: true };
+      if (!silent) {
+        this.recentDefenses.push({ memberId: target.id, type: "grace", icon: blessing.icon });
+        emitImmediate(`${blessing.icon} ${target.name}は「${blessing.name}」で${attackSubject}を無効化した！`);
+      }
+      return emptyAborted;
     }
     const SHIELD_IMMUNITIES = [
       { id: "fire_wall", type: "firewall", icon: "🔥", label: "炎の壁", match: () => attrList.some(a => a && (a.includes("pyrology") || a.includes("hydrology"))) },
@@ -2778,17 +2986,21 @@ export class BattleEngine {
     ];
     for (const rule of SHIELD_IMMUNITIES) {
       if (target.magicShield?.id === rule.id && rule.match()) {
-        this.recentDefenses.push({ memberId: target.id, type: rule.type, icon: rule.icon });
-        this.log(`${rule.icon} ${target.name}は${rule.label}で${attackSubject}を無効化した！`);
-        return { lineSegments: [], aborted: true };
+        if (!silent) {
+          this.recentDefenses.push({ memberId: target.id, type: rule.type, icon: rule.icon });
+          emitImmediate(`${rule.icon} ${target.name}は${rule.label}で${attackSubject}を無効化した！`);
+        }
+        return emptyAborted;
       }
     }
 
     // ソードバリア（斬撃ダメージのみ無効化・追加効果のデバフ等は防がない）
     let blockedBySwordBarrier = false;
     if (hasDamage && target.magicShield?.id === "buff_sword_barrier" && this.isSlashAttack(action, actionKeys)) {
-      this.recentDefenses.push({ memberId: target.id, type: "sword_barrier", icon: "⚔️" });
-      lineSegments.push(`⚔️ ${target.name}はソードバリアで${attackSubject}の斬撃ダメージを無効化した！`);
+      if (!silent) {
+        this.recentDefenses.push({ memberId: target.id, type: "sword_barrier", icon: "⚔️" });
+        lineSegments.push(`⚔️ ${target.name}はソードバリアで${attackSubject}の斬撃ダメージを無効化した！`);
+      }
       hasDamage = false;
       blockedBySwordBarrier = true;
     }
@@ -2796,8 +3008,10 @@ export class BattleEngine {
     // レイスフォーム（あらゆる物理ダメージを無効化・追加効果の状態異常やデバフは防がない）
     let blockedByWraith = false;
     if (hasDamage && target.isWraith && isPhys) {
-      this.recentDefenses.push({ memberId: target.id, type: "wraith", icon: "👻" });
-      lineSegments.push(`👻 ${target.name}はレイスフォームで${attackSubject}の物理ダメージを無効化した！`);
+      if (!silent) {
+        this.recentDefenses.push({ memberId: target.id, type: "wraith", icon: "👻" });
+        lineSegments.push(`👻 ${target.name}はレイスフォームで${attackSubject}の物理ダメージを無効化した！`);
+      }
       hasDamage = false;
       blockedByWraith = true;
     }
@@ -2808,28 +3022,34 @@ export class BattleEngine {
       const baseRate = stance.skill.counterRate ?? 0.5;
       const rate = target.abilities.includes("counter_boost") ? Math.min(1, baseRate * 1.5) : baseRate;
       if (Math.random() < rate) {
-        this.recentDefenses.push({ memberId: target.id, type: "counter", icon: "🤺" });
+        if (!silent) {
+          this.recentDefenses.push({ memberId: target.id, type: "counter", icon: "🤺" });
+        }
         if (stance.skill.counterAttack && stance.skill.power > 0) {
           const isWeak = this.isSkillWeak(target, stance.weaponType, stance.skill.attr);
           const isCritical = this.rollCritical(target);
           const counterDmg = this.computeAllyWeaponDamage(target, stance.skill, stance, { isWeak, isCritical });
-          const tags = this.formatDamageTags(isCritical, isWeak);
           this.applyDamageToEnemy(target, counterDmg, { isWeak, isCritical });
-          this.log(`🤺 ${target.name}の「${stance.skill.name}」が発動！ ${attackerName}の「${actionName}」を無効化し ${counterDmg.toLocaleString()}ダメージの反撃！${tags ? `（${tags}）` : ""}`);
+          if (!silent) {
+            const tags = this.formatDamageTags(isCritical, isWeak);
+            emitImmediate(`🤺 ${target.name}の「${stance.skill.name}」が発動！ ${attackerName}の「${actionName}」を無効化し ${counterDmg.toLocaleString()}ダメージの反撃！${tags ? `（${tags}）` : ""}`);
+          }
           this.updateLeyline(stance.skill.attr, false);
           this.checkVictory();
-        } else {
-          this.log(`🛡️ ${target.name}は「${stance.skill.name}」で${attackerName}の「${actionName}」を無効化した！`);
+        } else if (!silent) {
+          emitImmediate(`🛡️ ${target.name}は「${stance.skill.name}」で${attackerName}の「${actionName}」を無効化した！`);
         }
-        return { lineSegments: [], aborted: true };
+        return emptyAborted;
       }
     }
 
     // オートパリイ判定
     if (!isEnemyChain && isPhys && !target.counterStance && target.abilities.includes("auto_parry") && target.hasSword && Math.random() < 0.4) {
-      this.recentDefenses.push({ memberId: target.id, type: "parry", icon: "⚔️" });
-      this.log(`${isMultiTarget ? "" : `${attackerName}の「${actionName}」を`}${target.name} はオートパリイ！`);
-      return { lineSegments: [], aborted: true };
+      if (!silent) {
+        this.recentDefenses.push({ memberId: target.id, type: "parry", icon: "⚔️" });
+        emitImmediate(`${target.name}はオートパリイ！`);
+      }
+      return emptyAborted;
     }
 
     // 盾・ガーダー判定
@@ -2839,17 +3059,21 @@ export class BattleEngine {
     let isShieldActivated = false;
     if (!isEnemyChain && hasDamage && isPhys) {
       ({ isGarderBlocked, isShieldActivated } = this.rollShieldBlock(target));
-      if (isGarderBlocked) {
-        shieldZeroNote = `🛡️ ${target.name}はガーダーで防いだ！`;
-      } else if (isShieldActivated) {
-        shieldReduceNote = `（盾発動：防御+${target.shieldDefBonus}）`;
+      if (!silent) {
+        if (isGarderBlocked) {
+          shieldZeroNote = `🛡️ ${target.name}はガーダーで防いだ！`;
+        } else if (isShieldActivated) {
+          shieldReduceNote = `（盾発動：防御+${target.shieldDefBonus}）`;
+        }
       }
     }
 
     for (const d of this.delayedActions) {
       if (d.memberId === target.id && d.skill?.id === "still_blade") {
         d.bonusPower += 2;
-        lineSegments.push(`🔥 ${target.name}の不動剣に力が溜まった！（威力+${d.bonusPower}）`);
+        if (!silent) {
+          lineSegments.push(`🔥 ${target.name}の不動剣に力が溜まった！（威力+${d.bonusPower}）`);
+        }
       }
     }
 
@@ -2882,26 +3106,34 @@ export class BattleEngine {
       }
       if (cutCount > 0) {
         if (hits === 1) {
-          this.recentDefenses.push({ memberId: target.id, type: "cut", icon: "✨" });
-          this.log(`${isMultiTarget ? "" : `${attackerName}の「${actionName}」を`}${target.name} はダメージカットで無効化！`);
-          return { lineSegments: [], aborted: true };
+          if (!silent) {
+            this.recentDefenses.push({ memberId: target.id, type: "cut", icon: "✨" });
+            emitImmediate(`${isMultiTarget ? "" : `${attackerName}の「${actionName}」を`}${target.name} はダメージカットで無効化！`);
+          }
+          return emptyAborted;
         }
-        lineSegments.push(`🛡️ ${target.name}は${isMultiTarget ? "" : `「${actionName}」`} (${hits}回攻撃)のうち${cutCount} 回をダメージカット！`);
+        if (!silent) {
+          lineSegments.push(`🛡️ ${target.name}は${isMultiTarget ? "" : `「${actionName}」`} (${hits}回攻撃)のうち${cutCount} 回をダメージカット！`);
+        }
       }
       if (totalDmg > 0) {
-        this.recentHits.push({ memberId: target.id, damage: totalDmg, shieldMitigated: isShieldActivated });
-        const hitPrefix = isMultiTarget === "ALLY_ATTACK"
-          ? `${attackerName}の「${actionName}」→ ${target.name}に`
-          : `${prefix}${target.name}に`;
-        lineSegments.push(`${hitPrefix}${totalDmg}ダメージ！${shieldReduceNote}`);
+        if (!silent) {
+          this.recentHits.push({ memberId: target.id, damage: totalDmg, shieldMitigated: isShieldActivated });
+          const hitPrefix = isMultiTarget === "ALLY_ATTACK"
+            ? `${attackerName}の「${actionName}」→ ${target.name}に`
+            : `${prefix}${target.name}に`;
+          lineSegments.push(`${hitPrefix}${totalDmg}ダメージ！${shieldReduceNote}`);
+        }
         if (onDamageApplied) onDamageApplied(totalDmg, lineSegments);
         if (drainHp && onDrainHp) onDrainHp(totalDmg, lineSegments);
-        if (knockedOutMsg) {
-          lineSegments.push(knockedOutMsg);
-        } else if (survived) {
-          lineSegments.push(`🔥 ${target.name}はサヴァイヴでHP1で踏みとどまった！`);
+        if (!silent) {
+          if (knockedOutMsg) {
+            lineSegments.push(knockedOutMsg);
+          } else if (survived) {
+            lineSegments.push(`🔥 ${target.name}はサヴァイヴでHP1で踏みとどまった！`);
+          }
         }
-      } else {
+      } else if (!silent) {
         if (isShieldActivated && isMultiTarget !== "ALLY_ATTACK") {
           shieldZeroNote = `🛡️ ${target.name} は盾でダメージを0に抑えた！`;
         }
@@ -2911,13 +3143,15 @@ export class BattleEngine {
           lineSegments.push(`${prefix}${target.name}！`);
         }
       }
-    } else if (isMultiTarget === "ALLY_ATTACK") {
-      lineSegments.push(`${attackerName}の「${actionName}」→ ${target.name}！`);
-    } else if (!isMultiTarget && !blockedBySwordBarrier && !blockedByWraith) {
-      lineSegments.push(`${prefix}${target.name}！`);
+    } else if (!silent) {
+      if (isMultiTarget === "ALLY_ATTACK") {
+        lineSegments.push(`${attackerName}の「${actionName}」→ ${target.name}！`);
+      } else if (!isMultiTarget && !blockedBySwordBarrier && !blockedByWraith) {
+        lineSegments.push(`${prefix}${target.name}！`);
+      }
     }
 
-    if (shieldZeroNote) {
+    if (!silent && shieldZeroNote) {
       lineSegments.push(shieldZeroNote);
     }
 
@@ -2935,14 +3169,16 @@ export class BattleEngine {
         ["pyrology"],
         { isWeak, isCritical }
       );
-      const tags = this.formatDamageTags(isCritical, isWeak);
       this.applyDamageToEnemy(target, counterDmg, { isWeak, isCritical });
-      lineSegments.push(`🔥 ${target.name}のセルフバーニングが炸裂！ ${counterDmg.toLocaleString()}ダメージの炎反撃！（結界消滅）${tags ? `（${tags}）` : ""}`);
+      if (!silent) {
+        const tags = this.formatDamageTags(isCritical, isWeak);
+        lineSegments.push(`🔥 ${target.name}のセルフバーニングが炸裂！ ${counterDmg.toLocaleString()}ダメージの炎反撃！（結界消滅）${tags ? `（${tags}）` : ""}`);
+      }
       this.updateLeyline("pyrology", false);
       this.checkVictory();
     }
 
-    return { lineSegments, aborted: false };
+    return { lineSegments: lineSegments || EMPTY_SEGMENTS, aborted: false };
   }
 
   /**
@@ -2982,7 +3218,7 @@ export class BattleEngine {
       onDrainHp: (totalDmg, segs) => {
         if (attacker && !attacker.isDead) {
           const healed = this.healMember(attacker, totalDmg);
-          if (healed > 0) {
+          if (healed > 0 && segs) {
             segs.push(`💚 ${attacker.name}は体力を吸収しHPが${healed}回復した！`);
           }
         }
@@ -2990,10 +3226,13 @@ export class BattleEngine {
     });
     if (!aborted) {
       if (!target.isDead && status) {
-        const statusMsg = this.applyStatusEffectToMember(target, status);
-        if (statusMsg) lineSegments.push(statusMsg);
+        const isLightBallBlind = (actionId === "light_ball" || actionName === "ライトボール") && status === "blind";
+        if (!isLightBallBlind || Math.random() < 0.5) {
+          const statusMsg = this.applyStatusEffectToMember(target, status);
+          if (!this.silent && statusMsg) lineSegments.push(statusMsg);
+        }
       }
-      if (lineSegments.length > 0) {
+      if (!this.silent && lineSegments.length > 0) {
         this.log(lineSegments.join(" "));
       }
     }
@@ -3070,11 +3309,12 @@ export class BattleEngine {
    * 敵攻撃の1対象への命中処理（見切り閃き・特殊即死・ダメージ・状態異常・デバフ）を行う
    */
   applyEnemyHit(heroData, action, target, isMultiTarget = false, isOverdrive = false) {
-    const prefix = isMultiTarget ? "" : "→ ";
+    const silent = this.silent;
+    const prefix = "";
     const hasDamage = getEnemyAttackPower(heroData, action) > 0;
     if (!target.isDead && action.soulSteal && !this.soulStealEvadedOnce) {
       this.soulStealEvadedOnce = true;
-      this.log(`${heroData.name}の「ソウルスティール」！ しかしうまくきまらなかった！`);
+      if (!silent) this.appendToLastLog("LPが 0減った！※仕様");
       return;
     }
 
@@ -3112,34 +3352,38 @@ export class BattleEngine {
             }
             target.sparkedEvasions.push(action.name);
             target.sparkedEvasionCount = (target.sparkedEvasionCount || 0) + 1;
-            this.recentDefenses.push({ memberId: target.id, type: "spark", icon: "💡" });
-            this.log(`💡 ${target.name}は「${action.name}」の見切りを閃いた！`);
-            return { lineSegments: [], aborted: true };
+            if (!silent) {
+              this.recentDefenses.push({ memberId: target.id, type: "spark", icon: "💡" });
+              this.appendToLastLog(`💡 ${target.name}は「${action.name}」の見切りを閃いた！`);
+            }
+            return { lineSegments: EMPTY_SEGMENTS, aborted: true };
           }
         }
         // 全体状態異常攻撃の命中判定
         if (action.aoe && action.status && !hasDamage && Math.random() < 0.5) {
-          return { lineSegments: [], aborted: true };
+          return { lineSegments: EMPTY_SEGMENTS, aborted: true };
         }
         // ソウルスティール
         if (action.soulSteal) {
-          this.knockOutMember(target, "ソウルスティールでLPをすべて奪われ", target.lp);
-          return { lineSegments: [], aborted: true };
+          const msg = this.knockOutMember(target, silent ? "" : "ソウルスティールでLPをすべて奪われ", target.lp, true);
+          if (!silent && msg) this.appendToLastLog(msg);
+          return { lineSegments: EMPTY_SEGMENTS, aborted: true };
         }
         // ライフスティール
         if (action.lpDmg) {
           if (target.abilities?.includes("immortal")) {
-            this.log(`🛡️ ${prefix}${target.name}は「不老不死」でLP減少を無効化した！`);
-            return { lineSegments: [], aborted: true };
+            if (!silent) this.appendToLastLog(`🛡️ ${prefix}${target.name}は「不老不死」でLP減少を無効化した！`);
+            return { lineSegments: EMPTY_SEGMENTS, aborted: true };
           }
           const nextLp = Math.max(0, target.lp - action.lpDmg);
           if (nextLp === 0) {
-            this.knockOutMember(target, "ライフスティールで", action.lpDmg);
+            const msg = this.knockOutMember(target, silent ? "" : "ライフスティールで", action.lpDmg, true);
+            if (!silent && msg) this.appendToLastLog(msg);
           } else {
             target.lp = nextLp;
-            this.log(`🩸 ${prefix}${target.name}のLPが${action.lpDmg}減少！（残LP: ${target.lp}）`);
+            if (!silent) this.appendToLastLog(`🩸 ${prefix}${target.name}のLPが${action.lpDmg}減少！（残LP: ${target.lp}）`);
           }
-          return { lineSegments: [], aborted: true };
+          return { lineSegments: EMPTY_SEGMENTS, aborted: true };
         }
         return null;
       },
@@ -3147,7 +3391,7 @@ export class BattleEngine {
         if (target.abilities.includes("damage_converter") && this.odGauge < 100) {
           const prevOd = this.odGauge;
           this.odGauge = Math.min(100, this.odGauge + 5);
-          if (this.odGauge > prevOd) {
+          if (!silent && this.odGauge > prevOd && segs) {
             segs.push(`⚡ ${target.name}の「ダメージコンバーター」で連携ゲージ + ${this.odGauge - prevOd}！`);
           }
         }
@@ -3159,7 +3403,9 @@ export class BattleEngine {
         if (healed > 0) {
           this.recentEnemyHeal += healed;
           this.onEnemyHpChanged();
-          segs.push(`💜 ${heroData.name}は体力を吸収しHPが${healed.toLocaleString()}回復！`);
+          if (!silent && segs) {
+            segs.push(`💜 ${heroData.name}は体力を吸収しHPが${healed.toLocaleString()}回復！`);
+          }
         }
       }
     });
@@ -3167,57 +3413,65 @@ export class BattleEngine {
 
     if (!target.isDead && action.status) {
       const statusMsg = this.applyStatusEffectToMember(target, action.status);
-      if (statusMsg) lineSegments.push(statusMsg);
+      if (!silent && statusMsg) lineSegments.push(statusMsg);
     }
     if (!target.isDead && action.addInvisible && !target.isInvisible) {
       this.setTransformationState(target, "invisible");
-      lineSegments.push(`👻 ${target.name}は透明状態になった！`);
+      if (!silent) lineSegments.push(`👻 ${target.name}は透明状態になった！`);
     }
     if (!target.isDead && action.debuff) {
       if (action.debuff === "str") {
-        lineSegments.push(this.applyStatModifier(target, "str", -5, 3, true));
+        const msg = this.applyStatModifier(target, "str", -5, 3, true);
+        if (!silent) lineSegments.push(msg);
       } else if (action.debuff === "str_spd") {
-        lineSegments.push(this.applyStatModifier(target, "str", -5, 3, true));
-        lineSegments.push(this.applyStatModifier(target, "spd", -5, 3, true));
+        const m1 = this.applyStatModifier(target, "str", -5, 3, true);
+        const m2 = this.applyStatModifier(target, "spd", -5, 3, true);
+        if (!silent) lineSegments.push(m1, m2);
       }
     }
-    if (lineSegments.length > 0) {
-      this.log(lineSegments.join(" "));
+    if (!silent && lineSegments.length > 0) {
+      this.appendToLastLog(lineSegments.join(" "));
     }
   }
 
   /**
    * 敵（七英雄）にデバフ効果を付与する（エクステンションで持続+2回）
    */
-  applyEnemyDebuff(debuffType, sourceMember = null) {
-    if (!debuffType) return;
+  applyEnemyDebuff(debuffType, sourceMember = null, silent = false) {
+    if (!debuffType) return "";
     const extBonus = sourceMember?.abilities?.includes("extension") ? 2 : 0;
     const duration = 3 + extBonus;
-    const logs = [];
+    const suppressLog = silent || this.silent;
+    const logs = suppressLog ? null : [];
 
     if (debuffType === "def" || debuffType === "res") {
       this.enemyDebuffs.def = { value: -5, turns: duration };
-      this.log(`⬇️ 七英雄の防御力が下がった！（${duration}回行動継続）`);
-      return;
+      if (this.silent) return "";
+      const msg = `⬇️ 七英雄の防御力が下がった！（${duration}回行動継続）`;
+      if (!silent) this.log(msg);
+      return msg;
     }
 
     if (debuffType === "str" || debuffType === "all") {
       this.enemyDebuffs.physAtk = { rate: 0.1, turns: duration };
-      logs.push(`物理攻撃力が下がった！（${duration}回行動継続）`);
+      if (logs) logs.push(`物理攻撃力が下がった！（${duration}回行動継続）`);
     }
     if (debuffType === "mag" || debuffType === "all") {
       this.enemyDebuffs.magAtk = { rate: 0.1, turns: duration };
-      logs.push(`術攻撃力が下がった！（${duration}回行動継続）`);
+      if (logs) logs.push(`術攻撃力が下がった！（${duration}回行動継続）`);
     }
     if (debuffType === "spd" || debuffType === "all") {
       this.enemyDebuffs.spd = { value: -5, turns: duration };
       this.refreshNextTimeline();
-      logs.push(`行動速度が下がった！（${duration}回行動継続）`);
+      if (logs) logs.push(`行動速度が下がった！（${duration}回行動継続）`);
     }
 
-    if (logs.length > 0) {
-      this.log(`⬇️ 七英雄の${logs.join(" ")}`);
+    if (logs && logs.length > 0) {
+      const msg = `⬇️ 七英雄の${logs.join(" ")}`;
+      this.log(msg);
+      return msg;
     }
+    return "";
   }
 
   /**
@@ -3238,7 +3492,9 @@ export class BattleEngine {
         if (state.turns <= 0) {
           this.enemyDebuffs[key] = reset;
           if (key === "spd") spdExpired = true;
-          this.log(`⌛ 七英雄の${label}効果が切れた。`);
+          if (!this.silent) {
+            this.log(`⌛ 七英雄の${label}効果が切れた。`);
+          }
         }
       }
     }
@@ -3254,41 +3510,45 @@ export class BattleEngine {
   /**
    * 冥・天属性の攻撃に応じて地相（冥弱・冥強・なし）の発生・強化・弱体化を更新する
    */
-  updateLeyline(attr, isEnemy) {
-    if (!attr || attr === "none") return;
+  updateLeyline(attr, isEnemy, silent = false) {
+    if (!attr || attr === "none") return "";
     if (attr.includes("umbrology")) {
       if (this.leyline === "none" || this.leyline === "weak") {
         const chance = isEnemy ? 0.2 : this.leylineUpgradeChance;
         if (Math.random() < chance) {
-          if (this.leyline === "none") {
-            this.leyline = "weak";
-            this.log("🌑 冥属性攻撃により地相「冥（弱）」が発生した！");
-          } else {
-            this.leyline = "strong";
-            this.log("🌑 冥属性攻撃により地相が「冥（強）」に変化した！");
-          }
+          const wasNone = this.leyline === "none";
+          this.leyline = wasNone ? "weak" : "strong";
           this.leylineUpgradeChance = 0.2;
+          if (this.silent) return "";
+          const msg = wasNone
+            ? "🌑 冥属性攻撃により地相「冥（弱）」が発生した！"
+            : "🌑 冥属性攻撃により地相が「冥（強）」に変化した！";
+          if (!silent) this.log(msg);
+          return msg;
         } else if (!isEnemy) {
           this.leylineUpgradeChance = Math.min(1.0, Number((this.leylineUpgradeChance + 0.2).toFixed(2)));
         }
       }
     } else if (attr.includes("cosmology") && this.leyline !== "none") {
       if (Math.random() < 0.5) {
-        if (this.leyline === "strong") {
-          this.leyline = "weak";
-          this.log("✨ 天属性攻撃により地相が「冥（弱）」に弱体化した！");
-        } else {
-          this.leyline = "none";
-          this.log("✨ 天属性攻撃により地相が解除された！");
-        }
+        const wasStrong = this.leyline === "strong";
+        this.leyline = wasStrong ? "weak" : "none";
+        if (this.silent) return "";
+        const msg = wasStrong
+          ? "✨ 天属性攻撃により地相が「冥（弱）」に弱体化した！"
+          : "✨ 天属性攻撃により地相が解除された！";
+        if (!silent) this.log(msg);
+        return msg;
       }
     }
+    return "";
   }
 
   /**
    * ターン終了処理（地相再生・毒・麻痺・能力変化/結界のターン経過・次ターン遷移）を行う
    */
   endTurn() {
+    const silent = this.silent;
     if (this.leyline === "weak" || this.leyline === "strong") {
       const isWeak = this.leyline === "weak";
       const healAmount = isWeak ? ORIGINAL_BOSS_DATA.weakLeylineHeal : ORIGINAL_BOSS_DATA.strongLeylineHeal;
@@ -3298,14 +3558,16 @@ export class BattleEngine {
         this.recentEnemyHeal = this.enemyHp - prevEnemyHp;
         this.onEnemyHpChanged();
       }
-      this.log(`🌑 冥地相（${isWeak ? "弱" : "強"}）により七英雄のHPが${healAmount.toLocaleString()}回復！`);
+      if (!silent) {
+        this.log(`🌑 冥地相（${isWeak ? "弱" : "強"}）により七英雄のHPが${healAmount.toLocaleString()}回復！`);
+      }
       const regenRate = isWeak ? 0.1 : 0.2;
       for (const m of this.party) {
         if (m.isDead || m.isPetrified || !m.abilities.includes("umbrology_blessing")) continue;
         if (m.hp < m.maxHp) {
           const regenAmount = Math.max(1, Math.floor(m.maxHp * regenRate));
           const actualHeal = this.healMember(m, regenAmount);
-          if (actualHeal > 0) {
+          if (actualHeal > 0 && !silent) {
             this.log(`🌑 ${m.name}は「冥神の恩寵」によりHPが${actualHeal}回復した！`);
           }
         }
@@ -3318,13 +3580,15 @@ export class BattleEngine {
         const poisonDmg = Math.floor(m.maxHp * 0.1);
         const prevHp = m.hp;
         m.hp = Math.max(0, prevHp - poisonDmg);
-        const actualPoisonDmg = prevHp - m.hp;
-        if (actualPoisonDmg > 0) {
-          this.recentHits.push({ memberId: m.id, damage: actualPoisonDmg });
+        if (!silent) {
+          const actualPoisonDmg = prevHp - m.hp;
+          if (actualPoisonDmg > 0) {
+            this.recentHits.push({ memberId: m.id, damage: actualPoisonDmg });
+          }
+          this.log(`🧪 ${m.name}は毒のダメージを受けた！（${poisonDmg}ダメージ）`);
         }
-        this.log(`🧪 ${m.name}は毒のダメージを受けた！（${poisonDmg}ダメージ）`);
         if (m.hp === 0) {
-          this.knockOutMember(m, "毒により");
+          this.knockOutMember(m, silent ? "" : "毒により");
           if (this.checkWipeout()) return;
           continue;
         }
@@ -3333,7 +3597,9 @@ export class BattleEngine {
         m.paralyzeTurns = Math.max(0, (m.paralyzeTurns || 0) - 1);
         if (m.paralyzeTurns === 0) {
           m.isParalyzed = false;
-          this.log(`✨ ${m.name}の麻痺が治った！`);
+          if (!silent) {
+            this.log(`✨ ${m.name}の麻痺が治った！`);
+          }
         }
       }
     }
@@ -3357,12 +3623,14 @@ export class BattleEngine {
     this.delayedActions = [];
     if (this.quickTimeTurns > 0) {
       this.quickTimeTurns--;
-      if (this.quickTimeTurns === 0) {
+      if (this.quickTimeTurns === 0 && !silent) {
         this.log("⌛ クイックタイムの効果が切れた。");
       }
     }
     this.turn++;
-    this.log(`${this.turn}ターン目`);
+    if (!silent) {
+      this.log(`${this.turn}ターン目`);
+    }
     this.currentTimeline = this.nextTimeline;
     if (this.turn === 8) {
       this.promoteFirstEnemyToTop(this.currentTimeline);

@@ -126,9 +126,7 @@ const DEFAULT_EQUIP_VALUES = Object.freeze({
   accId: "none_acc"
 });
 
-const PLUS_MINUS_ZERO_CHAR_IDS = new Set([
-  "wolverine", "ulysses", "gadafum", "falcon", "podo", "azami"
-]);
+const DEFAULT_SKILL_LEVEL = 55;
 
 const CIRCLED_NUMS = Object.freeze(["①", "②", "③", "④", "⑤"]);
 
@@ -155,6 +153,7 @@ const emperorNameInput = document.getElementById("emperor-name-input");
 const emperorNameControl = document.getElementById("emperor-name-control");
 const slotsContainer = document.getElementById("party-slots-container");
 const allowAllEquipsCheckbox = document.getElementById("allow-all-equips-checkbox");
+const unlockAllCharsCheckbox = document.getElementById("unlock-all-chars-checkbox");
 const unlockAllAbilitiesCheckbox = document.getElementById("unlock-all-abilities-checkbox");
 const unlockAllSkillsCheckbox = document.getElementById("unlock-all-skills-checkbox");
 const unlockAllSpellsCheckbox = document.getElementById("unlock-all-spells-checkbox");
@@ -206,6 +205,21 @@ function getAttrLabel(attr) {
 function getDefaultEmperorName(char) {
   if (!char || char.class !== "final_emperor") return "";
   return char.female ? "てつこ" : "てつお";
+}
+
+/**
+ * 現在の主軸武器系統および「キャラ全解禁」設定に応じた選択可能キャラクター一覧を返す
+ */
+function getEligibleCharacters(weaponType, unlockAllChars) {
+  const isEligible = (char) => {
+    if (char.class === "final_emperor") return true;
+    if (unlockAllChars) return true;
+    return Array.isArray(char.skills) && char.skills.includes(weaponType);
+  };
+
+  const emperors = CHARACTERS.filter(c => c.class === "final_emperor");
+  const nonEmperorEligible = CHARACTERS.filter(c => c.class !== "final_emperor" && isEligible(c));
+  return { emperors, nonEmperorEligible };
 }
 
 /**
@@ -287,19 +301,6 @@ function getDefaultHpForChar(charId) {
   const vit = char?.vit ?? 15;
   const rawHp = 330 + vit * 11;
   return Math.min(2000, Math.max(5, Math.round(rawHp / 5) * 5));
-}
-
-/**
- * キャラクターと武器系統に応じた初期スキルレベル（30 または 50）を返す
- */
-function getDefaultSkillLevelForChar(charId, weaponType) {
-  const char = CHARACTERS.find(c => c.id === charId);
-  if (!char || char.class === "final_emperor" || weaponType === "martial_arts") return 50;
-
-  const lv = char.skills?.[weaponType];
-  if (lv === "±0" || PLUS_MINUS_ZERO_CHAR_IDS.has(charId)) return 50;
-  if (lv === 0) return 30;
-  return 50;
 }
 
 /**
@@ -390,7 +391,7 @@ function applyWeaponPreset(weaponType) {
       weapon2Id: "none_weapon",
       ...converted,
       hp: converted.hp ?? getDefaultHpForChar(converted.charId),
-      skillLevel: converted.skillLevel ?? getDefaultSkillLevelForChar(converted.charId, weaponType),
+      skillLevel: converted.skillLevel ?? DEFAULT_SKILL_LEVEL,
       evasions: [...sharedEvasions]
     };
   });
@@ -623,14 +624,14 @@ function bindPartySetupEvents({ emperors, nonEmperorEligible, weaponType, pools 
         if (firstInClass) {
           partyConfig[idx].charId = firstInClass.id;
           partyConfig[idx].hp = getDefaultHpForChar(firstInClass.id);
-          partyConfig[idx].skillLevel = getDefaultSkillLevelForChar(firstInClass.id, weaponType);
+          partyConfig[idx].skillLevel = DEFAULT_SKILL_LEVEL;
         }
       } else if (field === "charId") {
         const prevChar = CHARACTERS.find(c => c.id === partyConfig[idx].charId);
         const nextChar = CHARACTERS.find(c => c.id === e.target.value);
         partyConfig[idx].charId = e.target.value;
         partyConfig[idx].hp = getDefaultHpForChar(e.target.value);
-        partyConfig[idx].skillLevel = getDefaultSkillLevelForChar(e.target.value, weaponType);
+        partyConfig[idx].skillLevel = DEFAULT_SKILL_LEVEL;
         if (nextChar?.class === "final_emperor") {
           const prevDefault = getDefaultEmperorName(prevChar);
           if (!customEmperorName || customEmperorName === prevDefault) {
@@ -680,8 +681,8 @@ function renderPartySetup() {
 
   const empGender = empChar ? (empChar.female ? "female" : "male") : null;
   const weaponType = weaponTypeSelect.value;
-  const nonEmperorEligible = CHARACTERS.filter(c => c.class !== "final_emperor");
-  const emperors = CHARACTERS.filter(c => c.class === "final_emperor");
+  const unlockAllChars = Boolean(unlockAllCharsCheckbox?.checked);
+  const { emperors, nonEmperorEligible } = getEligibleCharacters(weaponType, unlockAllChars);
   const allowAllEquips = Boolean(allowAllEquipsCheckbox?.checked);
 
   const pools = getSetupItemPools(weaponType, empGender, allowAllEquips);
@@ -2041,6 +2042,7 @@ function buildPartyExportData() {
     formation: formationSelect?.value || "rising_phoenix",
     customEmperorName: customEmperorName || "",
     options: {
+      unlockAllChars: Boolean(unlockAllCharsCheckbox?.checked),
       allowAllEquips: Boolean(allowAllEquipsCheckbox?.checked),
       unlockAllAbilities: Boolean(unlockAllAbilitiesCheckbox?.checked),
       unlockAllSkills: Boolean(unlockAllSkillsCheckbox?.checked),
@@ -2086,11 +2088,15 @@ function applyImportedPartyData(rawData) {
     if (emperorNameInput) emperorNameInput.value = customEmperorName;
   }
 
+  const savedUnlockAllChars = rawData.options?.unlockAllChars ?? rawData.unlockAllChars;
   const savedAllowAllEquips = rawData.options?.allowAllEquips ?? rawData.allowAllEquips;
   const savedUnlockAllAbilities = rawData.options?.unlockAllAbilities ?? rawData.unlockAllAbilities;
   const savedUnlockAllSkills = rawData.options?.unlockAllSkills ?? rawData.unlockAllSkills;
   const savedUnlockAllSpells = rawData.options?.unlockAllSpells ?? rawData.unlockAllSpells;
 
+  if (unlockAllCharsCheckbox && typeof savedUnlockAllChars === "boolean") {
+    unlockAllCharsCheckbox.checked = savedUnlockAllChars;
+  }
   if (allowAllEquipsCheckbox && typeof savedAllowAllEquips === "boolean") {
     allowAllEquipsCheckbox.checked = savedAllowAllEquips;
   }
@@ -2134,6 +2140,14 @@ function applyImportedPartyData(rawData) {
     };
   });
 
+  const mainWeaponType = weaponTypeSelect?.value || "shortsword";
+  const hasRestrictedChar = partyConfig.some(slot => {
+    const ch = CHARACTERS.find(c => c.id === slot.charId);
+    return ch && ch.class !== "final_emperor" && !(Array.isArray(ch.skills) && ch.skills.includes(mainWeaponType));
+  });
+  if (hasRestrictedChar && unlockAllCharsCheckbox) {
+    unlockAllCharsCheckbox.checked = true;
+  }
   const allEquipItems = getAllEquipItems();
   const hasRestrictedEquip = partyConfig.some(slot =>
     EQUIP_FIELDS.some(field => {
@@ -2205,6 +2219,9 @@ document.getElementById("quit-battle-btn").addEventListener("click", () => {
   document.getElementById("setup-view").classList.add("active");
 });
 
+if (unlockAllCharsCheckbox) {
+  unlockAllCharsCheckbox.addEventListener("change", renderPartySetup);
+}
 if (allowAllEquipsCheckbox) {
   allowAllEquipsCheckbox.addEventListener("change", renderPartySetup);
 }

@@ -1,7 +1,7 @@
 export const WEAPON_SKILLS = {
   sword: [
     // === 通常習得・閃き技 ===
-    { id: "parry", name: "パリイ", bp: 0, power: 0, rnd: 0, count: 1, range: "self", isCounter: true, counterRate: 0.8, counterAttack: false, playable: true },
+    { id: "parry", name: "パリイ", bp: 0, power: 0, rnd: 0, count: 1, range: "self", isCounter: true, counterRate: 0.8, counterAttack: false },
     { id: "stun_slash", name: "なぎ払い", bp: 2, power: 10, rnd: 5, count: 1, range: "melee", status: "stun" },
     { id: "double_cut", name: "二段斬り", bp: 3, power: 8, rnd: 5, count: 2, range: "melee" },
     { id: "cross_cut", name: "十文字斬り", bp: 6, power: 8, rnd: 4, count: 2, attr: "cosmology", range: "melee", critTarget: "undead" },
@@ -9,12 +9,12 @@ export const WEAPON_SKILLS = {
     { id: "fillet", name: "短冊斬り", bp: 11, power: 6, rnd: 5, count: 4, range: "melee" },
     { id: "slice", name: "線斬り", bp: 14, power: 7, rnd: 4, count: 4, range: "melee", playable: true },
     { id: "airwave", name: "空圧波", bp: 8, power: 0, rnd: 0, count: 1, range: "melee", percentHpDmg: 0.5 },
-    { id: "mach_blade", name: "音速剣", bp: 9, power: 22, rnd: 5, count: 1, attr: "aerology", range: "ranged", playable: true },
+    { id: "mach_blade", name: "音速剣", bp: 9, power: 22, rnd: 5, count: 1, attr: "aerology", range: "ranged" },
     { id: "prism_blade", name: "光速剣", bp: 18, power: 30, rnd: 5, count: 1, range: "ranged" },
     { id: "whirlwind", name: "つむじ風", bp: 12, power: 20, rnd: 5, count: 1, attr: "aerology", range: "ranged", area: "col" },
     { id: "vacuum_slash", name: "真空斬り", bp: 18, power: 25, rnd: 5, count: 1, attr: "aerology", range: "ranged", area: "col", playable: true },
     { id: "mirage_blade", name: "残像剣", bp: 20, power: 21, rnd: 5, count: 1, range: "ranged", area: "all" },
-    { id: "still_blade", name: "不動剣", bp: 24, power: 42, rnd: 5, count: 1, attr: "pyrology", range: "ranged", delayTurn: true, playable: true },
+    { id: "still_blade", name: "不動剣", bp: 24, power: 42, rnd: 5, count: 1, attr: "pyrology", range: "ranged", delayTurn: true },
 
     // === 武器固有技（閃き難度0） ===
     { id: "swarm", name: "スウォーム", bp: 12, power: 12, rnd: 5, count: 1, range: "ranged", area: "all", isWeaponSkill: true },
@@ -62,11 +62,11 @@ export const WEAPON_SKILLS = {
     // === 通常習得・閃き技 ===
     { id: "throw_axe", name: "トマホーク", bp: 2, power: 12, rnd: 5, count: 1, range: "ranged" },
     { id: "axe_bomber", name: "アクスボンバー", bp: 6, power: 18, rnd: 5, count: 1, attr: "pyrology", range: "melee", playable: true },
-    { id: "yo_yo", name: "ヨーヨー", bp: 5, power: 7, rnd: 30, count: 4, range: "ranged", multiHitByLevel: true, playable: true },
+    { id: "yo_yo", name: "ヨーヨー", bp: 5, power: 7, rnd: 30, count: 4, range: "ranged", multiHitByLevel: true },
     { id: "cut_timber", name: "大木断", bp: 7, power: 20, rnd: 5, count: 1, range: "melee", critTarget: "plant" },
     { id: "time_lapse", name: "一人時間差", bp: 9, power: 22, rnd: 5, count: 1, range: "melee" },
     { id: "treecleaver", name: "マキ割りスペシャル", bp: 13, power: 29, rnd: 5, count: 1, range: "melee", critTarget: "plant" },
-    { id: "rolling_slash", name: "ブレードロール", bp: 18, power: 26, rnd: 5, count: 1, range: "melee", area: "circle_medium", playable: true },
+    { id: "rolling_slash", name: "ブレードロール", bp: 18, power: 26, rnd: 5, count: 1, range: "melee", area: "circle_medium" },
     { id: "dimensional_break", name: "次元断", bp: 17, power: 0, rnd: 0, count: 1, range: "ranged", area: "all", instantDeath: true },
     { id: "reverse_delta", name: "高速ナブラ", bp: 20, power: 33, rnd: 5, count: 1, range: "melee" },
     { id: "sky_drive", name: "スカイドライブ", bp: 24, power: 39, rnd: 20, count: 1, attr: "aerology", range: "ranged", playable: true },
@@ -84,11 +84,11 @@ export const WEAPON_SKILLS = {
     { id: "spin_thrust", name: "返し突き", bp: 3, power: 14, rnd: 5, count: 1, range: "melee" },
     { id: "head_blow", name: "脳天割り", bp: 5, power: 16, rnd: 5, count: 1, range: "melee", status: "sleep" },
     { id: "twinstrike", name: "ダブルヒット", bp: 8, power: 11, rnd: 5, count: 2, range: "melee" },
-    { id: "bonecrusher", name: "骨砕き", bp: 9, power: 18, rnd: 5, count: 1, range: "melee", debuff: "str", playable: true },
+    { id: "bonecrusher", name: "骨砕き", bp: 9, power: 18, rnd: 5, count: 1, range: "melee", debuff: "str" },
     { id: "rock_splitter", name: "削岩撃", bp: 10, power: 6, rnd: 5, count: 4, attr: "terrology", range: "melee", playable: true },
     { id: "fissure_strike", name: "地裂撃", bp: 12, power: 18, rnd: 5, count: 1, attr: "terrology", range: "ranged", area: "col", status: "stun", groundOnly: true },
     { id: "grand_slam", name: "グランドスラム", bp: 18, power: 20, rnd: 5, count: 1, attr: "terrology", range: "ranged", area: "all", delayTurn: true, groundOnly: true },
-    { id: "ozone_beat", name: "オゾンビート", bp: 7, power: 21, rnd: 5, count: 1, attr: "aerology", range: "melee", playable: true },
+    { id: "ozone_beat", name: "オゾンビート", bp: 7, power: 21, rnd: 5, count: 1, attr: "aerology", range: "melee" },
     { id: "full_flat", name: "フルフラット", bp: 14, power: 26, rnd: 5, count: 1, range: "melee", instantDeath: true },
     { id: "nutcracker", name: "かめごうら割り", bp: 21, power: 33, rnd: 5, count: 1, range: "melee", defDown: true, playable: true },
 
@@ -107,7 +107,7 @@ export const WEAPON_SKILLS = {
     // === 通常習得・閃き技 ===
     { id: "double_stab", name: "二段突き", bp: 5, power: 10, rnd: 5, count: 2, range: "melee" },
     { id: "sweep", name: "足払い", bp: 2, power: 0, rnd: 0, count: 1, range: "melee", area: "row", status: "stun" },
-    { id: "windmill", name: "風車", bp: 4, power: 20, rnd: 5, count: 1, range: "self", isCounter: true, counterRate: 0.5, counterAttack: true, playable: true },
+    { id: "windmill", name: "風車", bp: 4, power: 20, rnd: 5, count: 1, range: "self", isCounter: true, counterRate: 0.5, counterAttack: true },
     { id: "aim", name: "エイミング", bp: 7, power: 27, rnd: 30, count: 1, range: "ranged", delayTurn: true },
     { id: "skewer", name: "くし刺し", bp: 10, power: 17, rnd: 5, count: 1, range: "ranged", area: "col" },
     { id: "charge", name: "チャージ", bp: 6, power: 20, rnd: 5, count: 1, attr: "pyrology", range: "melee" },
@@ -115,7 +115,7 @@ export const WEAPON_SKILLS = {
     { id: "sharp_thrust", name: "一文字突き", bp: 13, power: 21, rnd: 5, count: 1, range: "ranged", area: "col" },
     { id: "petrify_rush", name: "活殺化石衝", bp: 15, power: 25, rnd: 5, count: 1, attr: "terrology", range: "melee", status: "petrify", playable: true },
     { id: "spiral_charge", name: "スパイラルチャージ", bp: 22, power: 8, rnd: 10, count: 4, attr: "pyrology", range: "melee", playable: true },
-    { id: "divine_lancer", name: "活殺獣神衝", bp: 20, power: 29, rnd: 5, count: 1, range: "melee", debuff: "str", playable: true },
+    { id: "divine_lancer", name: "活殺獣神衝", bp: 20, power: 29, rnd: 5, count: 1, range: "melee", debuff: "str" },
     { id: "triumvirate", name: "無双三段", bp: 24, power: 13, rnd: 5, count: 3, range: "melee", playable: true },
 
     // === 武器固有技（閃き難度0） ===
@@ -129,7 +129,7 @@ export const WEAPON_SKILLS = {
     // === 通常習得・閃き技 ===
     { id: "feint", name: "フェイント", bp: 1, power: 0, rnd: 0, count: 1, range: "melee", status: "stun" },
     { id: "shock_rush", name: "感電衝", bp: 3, power: 12, rnd: 5, count: 1, range: "melee", status: "paralyze" },
-    { id: "matador", name: "マタドール", bp: 5, power: 24, rnd: 5, count: 1, range: "self", isCounter: true, counterRate: 0.5, counterAttack: true, playable: true },
+    { id: "matador", name: "マタドール", bp: 5, power: 24, rnd: 5, count: 1, range: "self", isCounter: true, counterRate: 0.5, counterAttack: true },
     { id: "sidewinder", name: "サイドワインダー", bp: 5, power: 17, rnd: 5, count: 1, range: "melee", instantDeathTarget: "frog" },
     { id: "plasma_thrust", name: "プラズマスラスト", bp: 10, power: 15, rnd: 5, count: 1, attr: "aerology", range: "ranged", area: "row" },
     { id: "snake_shot", name: "スネークショット", bp: 12, power: 17, rnd: 5, count: 1, range: "ranged", area: "row", instantDeathTarget: "frog" },
@@ -173,16 +173,16 @@ export const WEAPON_SKILLS = {
     { id: "daze", name: "ネコだまし", bp: 1, power: 0, rnd: 0, count: 1, range: "melee", status: "stun" },
     { id: "kick", name: "キック", bp: 0, power: 10, rnd: 5, count: 1, range: "melee" },
     { id: "sobat", name: "ソバット", bp: 3, power: 16, rnd: 5, count: 1, range: "melee" },
-    { id: "counter", name: "カウンター", bp: 3, power: 22, rnd: 5, count: 1, range: "self", isCounter: true, counterRate: 0.5, counterAttack: true, playable: true },
+    { id: "counter", name: "カウンター", bp: 3, power: 22, rnd: 5, count: 1, range: "self", isCounter: true, counterRate: 0.5, counterAttack: true },
     { id: "ki_blast", name: "気弾", bp: 5, power: 19, rnd: 1, count: 1, attr: "cosmology", range: "ranged" },
     { id: "corkscrew", name: "コークスクリュー", bp: 7, power: 21, rnd: 1, count: 1, range: "melee" },
     { id: "paralyze", name: "不動金しばり", bp: 3, power: 0, rnd: 0, count: 1, range: "ranged", status: "paralyze" },
     { id: "dual_gunner", name: "マシンガンジャブ", bp: 12, power: 5, rnd: 0, count: 5, attr: "pyrology", range: "melee", playable: true },
-    { id: "crescent_kick", name: "カポエラキック", bp: 10, power: 23, rnd: 5, count: 1, range: "ranged", status: "paralyze", playable: true },
-    { id: "jolt_counter", name: "ジョルトカウンター", bp: 6, power: 27, rnd: 5, count: 1, range: "self", isCounter: true, counterRate: 0.4, counterAttack: true, playable: true },
+    { id: "crescent_kick", name: "カポエラキック", bp: 10, power: 23, rnd: 5, count: 1, range: "ranged", status: "paralyze" },
+    { id: "jolt_counter", name: "ジョルトカウンター", bp: 6, power: 27, rnd: 5, count: 1, range: "self", isCounter: true, counterRate: 0.4, counterAttack: true },
     { id: "quadrastrike", name: "クワドラブル", bp: 19, power: 8, rnd: 1, count: 4, range: "melee" },
     { id: "berserk_skill", name: "ベルセルク", bp: 9, power: 250, rnd: 0, count: 1, range: "self", healSelf: true, status: "berserk" },
-    { id: "evil_crush", name: "活殺破邪法", bp: 15, power: 28, rnd: 0, count: 1, attr: "cosmology", range: "ranged", critTarget: "undead", playable: true },
+    { id: "evil_crush", name: "活殺破邪法", bp: 15, power: 28, rnd: 0, count: 1, attr: "cosmology", range: "ranged", critTarget: "undead" },
     { id: "guanyin", name: "千手観音", bp: 27, power: 45, rnd: 0, count: 1, range: "melee", playable: true },
 
     // === 固有技（閃き難度0） ===

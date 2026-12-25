@@ -1,6 +1,12 @@
 import { SEVEN_HEROES_DATA, SEVEN_HEROES_CHAIN_ACTIONS, BOSS_CORE_HERO } from "../data/enemies.js";
 
 const APPEAR_TURN_SPEED_PENALTY = -5;
+const WEIGHTED_OFFSET_POOL = Object.freeze([
+  -4, -3, -3, -2, -2, -2, -1, -1, -1, -1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 3, 3, 4
+]);
+const PRIORITY_WEIGHT = Object.freeze({ FIRST: 1, NORMAL: 2, LAST: 3 });
+const SEVEN_HEROES_MAP = new Map(SEVEN_HEROES_DATA.map(h => [h.id, h]));
+const ALL_HEROES_POOL = Object.freeze([...SEVEN_HEROES_DATA, BOSS_CORE_HERO]);
 
 function randomInt(min, max) {
   return Math.floor(Math.random() * (max - min + 1)) + min;
@@ -17,8 +23,7 @@ function extractRandomElements(arr, count) {
 }
 
 export function getWeightedRandomOffset() {
-  const pool = [-4, -3, -3, -2, -2, -2, -1, -1, -1, -1, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 3, 3, 4];
-  return pool[randomInt(0, pool.length - 1)];
+  return WEIGHTED_OFFSET_POOL[randomInt(0, WEIGHTED_OFFSET_POOL.length - 1)];
 }
 
 export function generateTurnTimeline(
@@ -76,9 +81,7 @@ export function generateTurnTimeline(
 
   // 2. 七英雄の出現・行動リスト作成
   const appendRandomRegularHeroes = () => {
-    const candidatePool = sevenChainUsed
-      ? SEVEN_HEROES_DATA
-      : [...SEVEN_HEROES_DATA, BOSS_CORE_HERO];
+    const candidatePool = sevenChainUsed ? SEVEN_HEROES_DATA : ALL_HEROES_POOL;
     const { extracted: attackers } = extractRandomElements(candidatePool, 4);
     for (const hero of attackers) {
       activeActors.push({
@@ -155,9 +158,10 @@ export function generateTurnTimeline(
       }
     }
   } else if (turn >= 10 && useSevenChain) {
-    SEVEN_HEROES_CHAIN_ACTIONS.forEach((step, idx) => {
-      const hero = SEVEN_HEROES_DATA.find(h => h.id === step.heroId);
-      if (!hero) return;
+    for (let idx = 0; idx < SEVEN_HEROES_CHAIN_ACTIONS.length; idx++) {
+      const step = SEVEN_HEROES_CHAIN_ACTIONS[idx];
+      const hero = SEVEN_HEROES_MAP.get(step.heroId);
+      if (!hero) continue;
       activeActors.push({
         uid: `${turn}_enemy_${hero.id}_chain_${idx}`,
         id: hero.id,
@@ -169,30 +173,34 @@ export function generateTurnTimeline(
         chainStepIndex: idx,
         done: false
       });
-    });
+    }
   } else {
     appendRandomRegularHeroes();
   }
   return sortTimelineActors(activeActors);
 }
 export function sortTimelineActors(actors) {
-  const PRIORITY_WEIGHT = { FIRST: 1, NORMAL: 2, LAST: 3 };
-  const scoredActors = actors.map(actor => ({
-    ...actor,
-    priorityRank: PRIORITY_WEIGHT[actor.priorityType],
-    finalSpeed: actor.baseSpeed + getWeightedRandomOffset(),
-    tieBreaker: Math.random()
-  }));
-  const fixedActors = scoredActors.filter(a => a.side === "ALLY" && a.fixedOrderRank >= 0);
-  if (fixedActors.length > 0) {
-    const groupSpeed = fixedActors.reduce((sum, a) => sum + a.finalSpeed, 0) / fixedActors.length;
-    const groupTieBreaker = Math.random();
-    for (const a of fixedActors) {
-      a.finalSpeed = groupSpeed;
-      a.tieBreaker = groupTieBreaker;
+  const fixedActors = [];
+  for (let i = 0; i < actors.length; i++) {
+    const actor = actors[i];
+    actor.priorityRank = PRIORITY_WEIGHT[actor.priorityType];
+    actor.finalSpeed = actor.baseSpeed + getWeightedRandomOffset();
+    actor.tieBreaker = Math.random();
+    if (actor.side === "ALLY" && actor.fixedOrderRank >= 0) {
+      fixedActors.push(actor);
     }
   }
-  scoredActors.sort((a, b) => {
+  if (fixedActors.length > 0) {
+    let sumSpeed = 0;
+    for (let i = 0; i < fixedActors.length; i++) sumSpeed += fixedActors[i].finalSpeed;
+    const groupSpeed = sumSpeed / fixedActors.length;
+    const groupTieBreaker = Math.random();
+    for (let i = 0; i < fixedActors.length; i++) {
+      fixedActors[i].finalSpeed = groupSpeed;
+      fixedActors[i].tieBreaker = groupTieBreaker;
+    }
+  }
+  actors.sort((a, b) => {
     if (a.priorityRank !== b.priorityRank) return a.priorityRank - b.priorityRank;
     if (a.chainStepIndex != null && b.chainStepIndex != null) {
       return a.chainStepIndex - b.chainStepIndex;
@@ -206,5 +214,5 @@ export function sortTimelineActors(actors) {
     if (b.finalSpeed !== a.finalSpeed) return b.finalSpeed - a.finalSpeed;
     return b.tieBreaker - a.tieBreaker;
   });
-  return scoredActors;
+  return actors;
 }

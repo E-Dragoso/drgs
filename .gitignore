@@ -3,3 +3,6 @@
 /docs/RevSaga/sevenHeroesSim/package.json
 /docs/RevSaga/sevenHeroesSim/autoOptimizer.mjs
 /docs/RevSaga/sevenHeroesSim/best_parties/
+/docs/RevSaga/sevenHeroesSim/rlOptimizer.mjs
+.gitignore
+/docs/RevSaga/sevenHeroesSim/rlWorker.mjs
