@@ -39,7 +39,7 @@ export const WEAPON_SKILLS = {
     { id: "vertical_strike", name: "切り落とし", bp: 10, power: 22, rnd: 5, count: 1, range: "melee", status: "stun" },
     { id: "swallow_reversal", name: "ツバメ返し", bp: 21, power: 15, rnd: 10, count: 2, attr: "aerology", range: "melee", status: "stun" },
     { id: "waterfowl_blade", name: "水鳥剣", bp: 14, power: 17, rnd: 5, count: 1, attr: "hydrology", range: "melee", area: "row" },
-    { id: "empty_blade", name: "無無剣", bp: 11, power: 26, rnd: 30, count: 1, attr: "umbrology", range: "melee", area: "random", playable: true },
+    { id: "empty_blade", name: "無無剣", bp: 11, power: 26, rnd: 30, count: 1, attr: "umbrology", range: "melee", area: "random" },
     { id: "flowing_slash", name: "流し斬り", bp: 16, power: 23, rnd: 5, count: 1, range: "melee", debuff: "str" },
     { id: "still_stream", name: "清流剣", bp: 19, power: 26, rnd: 5, count: 1, attr: "hydrology", range: "melee" },
     { id: "scattered_petals", name: "乱れ雪月花", bp: 25, power: 42, rnd: 10, count: 1, attr: "hydrology", range: "melee", playable: true },
@@ -114,7 +114,7 @@ export const WEAPON_SKILLS = {
     { id: "thunder_thrust", name: "稲妻突き", bp: 10, power: 22, rnd: 5, count: 1, attr: "aerology", range: "melee" },
     { id: "sharp_thrust", name: "一文字突き", bp: 13, power: 21, rnd: 5, count: 1, range: "ranged", area: "col" },
     { id: "petrify_rush", name: "活殺化石衝", bp: 15, power: 25, rnd: 5, count: 1, attr: "terrology", range: "melee", status: "petrify", playable: true },
-    { id: "spiral_charge", name: "スパイラルチャージ", bp: 22, power: 8, rnd: 10, count: 4, attr: "pyrology", range: "melee", playable: true },
+    { id: "spiral_charge", name: "スパイラルチャージ", bp: 22, power: 8, rnd: 10, count: 4, attr: "pyrology", range: "melee" },
     { id: "divine_lancer", name: "活殺獣神衝", bp: 20, power: 29, rnd: 5, count: 1, range: "melee", debuff: "str" },
     { id: "triumvirate", name: "無双三段", bp: 24, power: 13, rnd: 5, count: 3, range: "melee", playable: true },
 
@@ -164,7 +164,7 @@ export const WEAPON_SKILLS = {
     // === 武器固有技（閃き難度0） ===
     { id: "heart_seeker", name: "ハートシーカー", bp: 4, power: 0, rnd: 0, count: 1, range: "ranged", status: "charm", isWeaponSkill: true },
     { id: "execution_arrows", name: "皆死ね矢", bp: 15, power: 0, rnd: 0, count: 1, range: "ranged", area: "all", instantDeath: true, isWeaponSkill: true },
-    { id: "starlight_arrows", name: "スターライトアロー", bp: 30, power: 30, rnd: 5, count: 1, attr: "cosmology", range: "ranged", area: "all", delayTurn: true, isWeaponSkill: true, playable: true },
+    { id: "starlight_arrows", name: "スターライトアロー", bp: 30, power: 30, rnd: 5, count: 1, attr: "cosmology", range: "ranged", area: "all", delayTurn: true, isWeaponSkill: true },
     { id: "lifesteal", name: "ライフスティール", bp: 29, power: 29, rnd: 0, count: 1, attr: "umbrology", range: "ranged", drainLpOnKill: true, isWeaponSkill: true }
   ],
   martial_arts: [
@@ -180,10 +180,10 @@ export const WEAPON_SKILLS = {
     { id: "dual_gunner", name: "マシンガンジャブ", bp: 12, power: 5, rnd: 0, count: 5, attr: "pyrology", range: "melee", playable: true },
     { id: "crescent_kick", name: "カポエラキック", bp: 10, power: 23, rnd: 5, count: 1, range: "ranged", status: "paralyze" },
     { id: "jolt_counter", name: "ジョルトカウンター", bp: 6, power: 27, rnd: 5, count: 1, range: "self", isCounter: true, counterRate: 0.4, counterAttack: true },
-    { id: "quadrastrike", name: "クワドラブル", bp: 19, power: 8, rnd: 1, count: 4, range: "melee" },
+    { id: "quadrastrike", name: "クワドラブル", bp: 19, power: 8, rnd: 1, count: 4, range: "melee", playable: true },
     { id: "berserk_skill", name: "ベルセルク", bp: 9, power: 250, rnd: 0, count: 1, range: "self", healSelf: true, status: "berserk" },
     { id: "evil_crush", name: "活殺破邪法", bp: 15, power: 28, rnd: 0, count: 1, attr: "cosmology", range: "ranged", critTarget: "undead" },
-    { id: "guanyin", name: "千手観音", bp: 27, power: 45, rnd: 0, count: 1, range: "melee", playable: true },
+    { id: "guanyin", name: "千手観音", bp: 27, power: 45, rnd: 0, count: 1, range: "melee" },
 
     // === 固有技（閃き難度0） ===
     { id: "trample", name: "ふみつけ", bp: 15, power: 29, rnd: 5, count: 1, range: "melee", scaleWithHp: true, isWeaponSkill: true },

@@ -211,14 +211,25 @@ function getDefaultEmperorName(char) {
  * 現在の主軸武器系統および「キャラ全解禁」設定に応じた選択可能キャラクター一覧を返す
  */
 function getEligibleCharacters(weaponType, unlockAllChars) {
+  const isSelectableByFlag = (char) => {
+    if (char.selectable === false) return false;
+    if (CLASS_ABILITIES[char.class]?.selectable === false) return false;
+    return true;
+  };
+
   const isEligible = (char) => {
-    if (char.class === "final_emperor") return true;
     if (unlockAllChars) return true;
+    if (!isSelectableByFlag(char)) return false;
+    if (char.class === "final_emperor") return true;
     return Array.isArray(char.skills) && char.skills.includes(weaponType);
   };
 
-  const emperors = CHARACTERS.filter(c => c.class === "final_emperor");
-  const nonEmperorEligible = CHARACTERS.filter(c => c.class !== "final_emperor" && isEligible(c));
+  const emperors = CHARACTERS.filter(
+    c => c.class === "final_emperor" && (unlockAllChars || isSelectableByFlag(c))
+  );
+  const nonEmperorEligible = CHARACTERS.filter(
+    c => c.class !== "final_emperor" && isEligible(c)
+  );
   return { emperors, nonEmperorEligible };
 }
 
@@ -447,7 +458,11 @@ function getSelectableExtraAbilities() {
   );
   return [
     ...Object.entries(CLASS_ABILITIES)
-      .filter(([clsName]) => clsName !== "final_emperor" && !activeClasses.has(clsName))
+      .filter(([clsName, ab]) =>
+        clsName !== "final_emperor" &&
+        !activeClasses.has(clsName) &&
+        (unlockAllAbilities || ab.selectable !== false)
+      )
       .map(([, ab]) => ab),
     ...SPECIAL_ABILITIES.filter(ab => unlockAllAbilities || ab.selectable)
   ];
@@ -2143,7 +2158,11 @@ function applyImportedPartyData(rawData) {
   const mainWeaponType = weaponTypeSelect?.value || "shortsword";
   const hasRestrictedChar = partyConfig.some(slot => {
     const ch = CHARACTERS.find(c => c.id === slot.charId);
-    return ch && ch.class !== "final_emperor" && !(Array.isArray(ch.skills) && ch.skills.includes(mainWeaponType));
+    if (!ch) return false;
+    const isFlagRestricted = ch.selectable === false || CLASS_ABILITIES[ch.class]?.selectable === false;
+    if (ch.class === "final_emperor") return isFlagRestricted;
+    const isSkillRestricted = !(Array.isArray(ch.skills) && ch.skills.includes(mainWeaponType));
+    return isFlagRestricted || isSkillRestricted;
   });
   if (hasRestrictedChar && unlockAllCharsCheckbox) {
     unlockAllCharsCheckbox.checked = true;
@@ -2155,9 +2174,10 @@ function applyImportedPartyData(rawData) {
       return id && !id.startsWith("none_") && allEquipItems.find(item => item.id === id)?.limit === 0;
     })
   );
-  const restrictedAbilityIds = new Set(
-    SPECIAL_ABILITIES.filter(ab => !ab.selectable).map(ab => ab.id)
-  );
+  const restrictedAbilityIds = new Set([
+    ...Object.values(CLASS_ABILITIES).filter(ab => ab.selectable === false).map(ab => ab.id),
+    ...SPECIAL_ABILITIES.filter(ab => !ab.selectable).map(ab => ab.id)
+  ]);
   const hasRestrictedAbility = partyConfig.some(slot =>
     (slot.extraAbilities || []).some(abId => restrictedAbilityIds.has(abId))
   );
